@@ -100,6 +100,7 @@ class MainWindow(QMainWindow):
         self._auto_pack_refresh = False
         self._auto_pack_notice = ""
         self._pending_select_pack = ""
+        self._pending_select_name = ""
         self._filter_items: dict[str, QListWidgetItem] = {}
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
@@ -280,6 +281,39 @@ class MainWindow(QMainWindow):
         self.link_button.clicked.connect(self.launch_link)
         header.addWidget(self.link_button)
         layout.addLayout(header)
+
+        self.link_progress_panel = QFrame()
+        self.link_progress_panel.setObjectName("LinkProgressPanel")
+        progress_layout = QVBoxLayout(self.link_progress_panel)
+        progress_layout.setContentsMargins(14, 10, 14, 10)
+        progress_layout.setSpacing(6)
+        progress_top = QHBoxLayout()
+        progress_top.setSpacing(10)
+        self.link_progress_label = QLabel("准备通过链接启动…")
+        self.link_progress_label.setObjectName("LinkProgressLabel")
+        self.link_progress_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self.link_progress_percent = QLabel("0%")
+        self.link_progress_percent.setObjectName("LinkProgressPercent")
+        progress_top.addWidget(self.link_progress_label, 1)
+        progress_top.addWidget(self.link_progress_percent)
+        progress_layout.addLayout(progress_top)
+        self.link_progress_bar = QProgressBar()
+        self.link_progress_bar.setObjectName("LinkProgressBar")
+        self.link_progress_bar.setRange(0, 100)
+        self.link_progress_bar.setValue(0)
+        self.link_progress_bar.setTextVisible(False)
+        progress_layout.addWidget(self.link_progress_bar)
+        self.link_progress_detail = QLabel("")
+        self.link_progress_detail.setObjectName("LinkProgressDetail")
+        self.link_progress_detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.link_progress_detail.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        progress_layout.addWidget(self.link_progress_detail)
+        self.link_progress_panel.setVisible(False)
+        layout.addWidget(self.link_progress_panel)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -469,8 +503,18 @@ class MainWindow(QMainWindow):
             )
         pending_select = self._pending_select_pack
         self._pending_select_pack = ""
+        pending_name = self._pending_select_name
+        self._pending_select_name = ""
         if pending_select and any(pack.path == pending_select for pack in self.packs):
             self._on_pack_selected_path(pending_select)
+        elif pending_name:
+            replacement = next(
+                (pack for pack in self.packs if pack.name == pending_name), None
+            )
+            if replacement is not None:
+                self._on_pack_selected_path(replacement.path)
+            elif self._selected_path:
+                self._on_pack_selected_path(self._selected_path)
         elif self._selected_path:
             self._on_pack_selected_path(self._selected_path)
         if self._scan_errors:
@@ -620,6 +664,18 @@ class MainWindow(QMainWindow):
                 self, "已有游戏在运行", "请先停止当前游戏，再启动另一个收藏包。"
             )
             return
+        if not Path(pack.path).is_file():
+            self._selected_path = ""
+            self._pending_select_name = pack.name
+            self._set_status("收藏包文件已变化，正在重新扫描收藏库…")
+            QMessageBox.information(
+                self,
+                "收藏包已更新",
+                "这个收藏包文件已经被移动或替换。\n"
+                "正在重新扫描收藏库，请从列表中选择最新的收藏包。",
+            )
+            self.start_scan()
+            return
         if pack.launch_mode == "none" or pack.error:
             QMessageBox.information(self, "无法启动", "这个收藏包没有可用的启动入口。")
             return
@@ -668,10 +724,13 @@ class MainWindow(QMainWindow):
     def start_link_launch(self, url: str, refresh: bool = False) -> None:
         if self._is_working() or self._game_running():
             return
+        self._reset_link_progress()
+        self.link_progress_panel.setVisible(True)
         self._set_status(f"准备通过链接启动：{url}")
         worker = LinkLaunchWorker(self.link_runner, url, refresh)
         self._link_thread = worker
         worker.progress.connect(self._on_link_progress)
+        worker.stage.connect(self._on_link_stage)
         worker.succeeded.connect(self._on_link_launch_succeeded)
         worker.failed.connect(self._on_link_launch_failed)
         worker.finished.connect(
@@ -680,22 +739,38 @@ class MainWindow(QMainWindow):
         worker.start()
         self._update_busy_ui()
 
+    def _reset_link_progress(self) -> None:
+        self.link_progress_bar.setValue(0)
+        self.link_progress_percent.setText("0%")
+        self.link_progress_label.setText("准备通过链接启动…")
+        self.link_progress_detail.setText("")
+        self.link_progress_detail.setToolTip("")
+
+    def _on_link_stage(self, percent: int, text: str) -> None:
+        value = max(0, min(100, int(percent)))
+        self.link_progress_bar.setValue(value)
+        self.link_progress_percent.setText(f"{value}%")
+        self.link_progress_label.setText(text)
+        self._set_status(f"链接启动：{text}")
+
     def _on_link_progress(self, text: str) -> None:
-        line = text.strip()
+        line = " ".join(text.split())
         if not line:
             return
-        display = line if len(line) <= 120 else line[:117] + "…"
-        self.status_label.setText(display)
-        self.status_label.setToolTip(line)
+        display = line if len(line) <= 110 else line[:107] + "…"
+        self.link_progress_detail.setText(display)
+        self.link_progress_detail.setToolTip(line)
 
     def _on_link_launch_succeeded(self, session: LinkSession) -> None:
         self._link_session = session
+        self.link_progress_panel.setVisible(False)
         self._poll_timer.start()
         self._set_status(f"已启动：{session.name}")
         self._refresh_details()
         self._update_busy_ui()
 
     def _on_link_launch_failed(self, url: str, message: str, log_path: str) -> None:
+        self.link_progress_panel.setVisible(False)
         self._set_status(f"链接启动失败：{link_name(url)}")
         detail = f"{url}\n\n{message}"
         if log_path and "最近日志" not in message:
@@ -839,7 +914,7 @@ class MainWindow(QMainWindow):
     def _update_busy_ui(self) -> None:
         working = self._is_working()
         game_running = self._game_running()
-        self.busy_bar.setVisible(working)
+        self.busy_bar.setVisible(working and self._link_thread is None)
         self.scan_button.setEnabled(not working and not game_running)
         self.add_button.setEnabled(not working and not game_running)
         self.settings_button.setEnabled(not working and not game_running)

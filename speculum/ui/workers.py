@@ -82,6 +82,7 @@ class LinkLaunchWorker(QThread):
     """Prepare a link workspace (when needed) and start the game process."""
 
     progress = Signal(str)
+    stage = Signal(int, str)
     succeeded = Signal(object)
     failed = Signal(str, str, str)
 
@@ -97,6 +98,7 @@ class LinkLaunchWorker(QThread):
                 self.url,
                 refresh=self.refresh,
                 progress=self.progress.emit,
+                stage=self.stage.emit,
             )
         except Exception as exc:
             log_path = ""

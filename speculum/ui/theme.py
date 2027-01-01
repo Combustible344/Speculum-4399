@@ -356,6 +356,34 @@ QProgressBar::chunk {
     background: #eab05a;
     border-radius: 4px;
 }
+QFrame#LinkProgressPanel {
+    background: #142132;
+    border: 1px solid #2b425a;
+    border-radius: 12px;
+}
+QLabel#LinkProgressLabel {
+    color: #e3eefb;
+    font-weight: 600;
+}
+QLabel#LinkProgressPercent {
+    color: #f0b35d;
+    font-weight: 700;
+}
+QLabel#LinkProgressDetail {
+    color: #7f93ac;
+    font-size: 9pt;
+}
+QProgressBar#LinkProgressBar {
+    background: #0f1926;
+    border: 1px solid #23344a;
+    border-radius: 5px;
+    min-height: 10px;
+    max-height: 10px;
+}
+QProgressBar#LinkProgressBar::chunk {
+    background: #eab05d;
+    border-radius: 5px;
+}
 QDialog {
     background: #101722;
 }

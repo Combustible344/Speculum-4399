@@ -79,6 +79,32 @@ READY_FILES = (
     "out/swfutil/swfutil-1.0-jar-with-dependencies.jar",
 )
 
+# Log markers emitted by ``main.py init`` mapped to launcher progress stages.
+INIT_STAGE_MARKERS = (
+    ("Initializing", 10, "开始初始化"),
+    ("launching browser", 14, "启动浏览器"),
+    ("goto", 18, "打开游戏页面"),
+    ("SWF URL not found, trying to resolve", 20, "解析游戏 iframe"),
+    ("iframe:", 22, "找到游戏 iframe"),
+    ("Resolving relative URL", 24, "解析 SWF 地址"),
+    ("Resolve to", 26, "已解析到游戏 SWF"),
+    ("Downloading", 32, "下载游戏 SWF"),
+    ("Trying to extract", 45, "处理游戏 SWF"),
+    ("No 4399 wrapper", 48, "游戏为直接 SWF，继续动态注入"),
+    ("Failed to extract", 48, "游戏为直接 SWF，继续动态注入"),
+    ("Retrieve necessary informaton", 54, "读取 SWF 信息"),
+    ("Building interceptor", 62, "编译动态拦截器"),
+    ("Injecting", 76, "注入拦截器"),
+    ("Building loader", 86, "编译加载器"),
+    ("Saving configuration", 93, "写入运行配置"),
+    ("Done", 95, "初始化完成"),
+)
+
+
+def _emit_stage(stage, percent: int, text: str) -> None:
+    if stage is not None:
+        stage(percent, text)
+
 
 def _now_iso() -> str:
     return (
@@ -329,9 +355,18 @@ class LinkRunner:
         return env
 
     # ---------------------------------------------------------------- init
-    def _run_init(self, workspace: Path, url: str, env: dict[str, str], progress) -> None:
+    def _run_init(
+        self,
+        workspace: Path,
+        url: str,
+        env: dict[str, str],
+        progress,
+        stage=None,
+    ) -> None:
         log_path = self.log_path_for(workspace)
         command = [sys.executable, str(workspace / "main.py"), "init", url]
+        _emit_stage(stage, 8, "准备初始化环境")
+        last_stage = 8
         kwargs: dict = {}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(
@@ -362,8 +397,15 @@ class LinkRunner:
                 log.write(text)
                 log.flush()
                 line = _clean_log_line(text)
-                if line and progress is not None:
-                    progress(line)
+                if line:
+                    if progress is not None:
+                        progress(line)
+                    for keyword, percent, label in INIT_STAGE_MARKERS:
+                        if keyword in line:
+                            if percent > last_stage:
+                                last_stage = percent
+                                _emit_stage(stage, percent, label)
+                            break
             code = process.wait()
         if code != 0:
             raise LinkLaunchError(
@@ -382,8 +424,17 @@ class LinkRunner:
                 + "。\n这通常表示页面解析或 SWF 下载失败，详情见日志：\n"
                 + str(log_path)
             )
+        if last_stage < 95:
+            _emit_stage(stage, 95, "初始化完成")
 
-    def prepare(self, url: str, *, refresh: bool = False, progress=None) -> tuple[Path, bool]:
+    def prepare(
+        self,
+        url: str,
+        *,
+        refresh: bool = False,
+        progress=None,
+        stage=None,
+    ) -> tuple[Path, bool]:
         """Prepare the isolated workspace; returns ``(workspace, initialized)``.
 
         ``initialized`` is True when ``main.py init`` actually ran for this
@@ -394,13 +445,16 @@ class LinkRunner:
         self._require_flash()
         workspace = self.workspace_for(normalized)
         workspace.mkdir(parents=True, exist_ok=True)
+        _emit_stage(stage, 2, "准备链接工作区")
         if progress is not None:
             progress("正在准备链接工作区…")
         self._copy_injection_template(workspace)
+        _emit_stage(stage, 4, "同步动态注入工程")
         needs_init = refresh or not self._workspace_ready(workspace, normalized)
         port = _free_port()
         self._write_env(workspace, port)
         if needs_init:
+            _emit_stage(stage, 6, "检查初始化工具链")
             self._require_init_toolchain()
             (workspace / READY_MARKER).unlink(missing_ok=True)
             if progress is not None:
@@ -410,22 +464,34 @@ class LinkRunner:
                 normalized,
                 self._build_env(workspace, port),
                 progress,
+                stage=stage,
             )
             self._write_marker(workspace, normalized)
+            _emit_stage(stage, 96, "初始化完成")
             if progress is not None:
                 progress("初始化完成，正在启动游戏…")
         else:
+            _emit_stage(stage, 55, "复用已准备好的环境")
             if progress is not None:
                 progress("已复用该链接的初始化环境，正在启动游戏…")
         return workspace, needs_init
 
     # --------------------------------------------------------------- launch
-    def launch(self, url: str, *, refresh: bool = False, progress=None) -> LinkSession:
+    def launch(
+        self,
+        url: str,
+        *,
+        refresh: bool = False,
+        progress=None,
+        stage=None,
+    ) -> LinkSession:
         normalized = normalize_link(url)
         workspace, initialized = self.prepare(
-            normalized, refresh=refresh, progress=progress
+            normalized, refresh=refresh, progress=progress, stage=stage
         )
         flash = self._require_flash()
+        if not initialized:
+            _emit_stage(stage, 80, "写入运行环境")
         port = _free_port()
         self._write_env(workspace, port)
         env = self._build_env(workspace, port)
@@ -433,6 +499,7 @@ class LinkRunner:
         trust_flash_folder(workspace / "out")
         log_path = self.log_path_for(workspace)
         command = [sys.executable, str(workspace / "main.py"), "run"]
+        _emit_stage(stage, 97, "启动游戏进程")
         with log_path.open("a", encoding="utf-8") as log:
             log.write(
                 f"\n===== {_now_iso()} run url={normalized} "
@@ -458,6 +525,7 @@ class LinkRunner:
                 )
             except OSError as exc:
                 raise LinkLaunchError(f"无法启动游戏进程：{exc}") from exc
+        _emit_stage(stage, 100, "游戏已启动")
         return LinkSession(
             url=normalized,
             name=link_name(normalized),

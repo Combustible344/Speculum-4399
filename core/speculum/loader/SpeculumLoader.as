@@ -23,6 +23,8 @@ package speculum.loader
 		private var _loader:Loader;
 		private var game:* = null;
 		private var config:Object = null;
+		// Fake 4399 point balance; overridden by game.json "balance" when present.
+		private var pointBalance:Number = 20000;
 		private var formatter:DateTimeFormatter = new DateTimeFormatter(LocaleID.DEFAULT);
 
 		public function SpeculumLoader(params:Object = null):void
@@ -47,6 +49,14 @@ package speculum.loader
 			trace("loadGame");
 			removeEventListener(Event.COMPLETE, this.loadGame);
 			this.config = JSON.parse(e.target.data);
+			if (this.config.balance != null)
+			{
+				var configuredBalance:Number = Number(this.config.balance);
+				if (!isNaN(configuredBalance))
+				{
+					this.pointBalance = configuredBalance;
+				}
+			}
 
 			var loader:Loader = new Loader();
 			loader.contentLoaderInfo.addEventListener(Event.COMPLETE, this.onLoadComplete);
@@ -151,16 +161,17 @@ package speculum.loader
 		public function getBalance():void
 		{
 			trace("getBalance");
+			var balance:Number = this.pointBalance;
 			setTimeout(function():void
 				{
-					stage.dispatchEvent(new PayEvent(PayEvent.GET_MONEY, {balance: 20000}, true, false));
+					stage.dispatchEvent(new PayEvent(PayEvent.GET_MONEY, {balance: balance}, true, false));
 				}, 500);
 		}
 
 		public function decMoney_As3(param1:int):void
 		{
 			trace("decMoney_As3");
-			stage.dispatchEvent(new PayEvent(PayEvent.DEC_MONEY, {balance: 20000}, true, false));
+			stage.dispatchEvent(new PayEvent(PayEvent.DEC_MONEY, {balance: this.pointBalance}, true, false));
 		}
 
 		public function getVariables(idx:int, ids:Array):void
@@ -187,7 +198,7 @@ package speculum.loader
 		public function buyPropNd(param1:Object):void
 		{
 			trace("buyPropNd");
-			param1.balance = 20000;
+			param1.balance = this.pointBalance;
 			setTimeout(function():void
 				{
 					stage.dispatchEvent(new ShopEvent(ShopEvent.SHOP_BUY_ND, param1, true, false));
@@ -197,18 +208,20 @@ package speculum.loader
 		public function getTotalPaiedFun(exInfo:Object = null):void
 		{
 			trace("getTotalPaiedFun");
+			var totalPaied:Number = this.pointBalance;
 			setTimeout(function():void
 				{
-					stage.dispatchEvent(new PayEvent(PayEvent.PAY_MONEY, {balance: 20000}, true, false));
+					stage.dispatchEvent(new PayEvent(PayEvent.PAY_MONEY, {balance: totalPaied}, true, false));
 				}, 500);
 		}
 
 		public function getTotalRechargedFun(exInfo:Object = null):void
 		{
 			trace("getTotalRechargedFun");
+			var totalRecharged:Number = this.pointBalance;
 			setTimeout(function():void
 				{
-					stage.dispatchEvent(new PayEvent(PayEvent.RECHARGED_MONEY, {balance: 20000}, true, false));
+					stage.dispatchEvent(new PayEvent(PayEvent.RECHARGED_MONEY, {balance: totalRecharged}, true, false));
 				}, 500);
 		}
 

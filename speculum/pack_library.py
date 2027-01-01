@@ -322,11 +322,13 @@ class PackCatalog:
     def scan(self, directories: list[str | Path]) -> ScanResult:
         result = ScanResult()
         seen: set[str] = set()
+        scanned_dirs: set[Path] = set()
         for directory in directories:
             dir_path = Path(directory).expanduser().resolve()
             if not dir_path.is_dir():
                 result.errors.append((str(dir_path), "收藏目录不存在"))
                 continue
+            scanned_dirs.add(dir_path)
             for zip_path in sorted(dir_path.glob("*.zip"), key=lambda p: p.name.casefold()):
                 key = str(zip_path.resolve())
                 if key in seen:
@@ -355,6 +357,10 @@ class PackCatalog:
                 except (OSError, PackReadError) as exc:
                     result.errors.append((str(zip_path), str(exc)))
                     self._data["packs"].pop(key, None)
+        for key in list(self._data["packs"]):
+            path = Path(key)
+            if path.parent in scanned_dirs and not path.is_file():
+                self._data["packs"].pop(key, None)
         result.packs.sort(
             key=lambda item: (item.created_utc or "", item.name.casefold()), reverse=True
         )

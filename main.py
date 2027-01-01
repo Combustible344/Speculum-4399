@@ -50,8 +50,12 @@ def init(args):
         if util.extract(game_swf, extracted):
             game_swf = extracted
         else:
-            logging.error("Failed to extract")
-            return
+            # Not every 4399 game is wrapped in the two-frame loader.  If the
+            # downloaded file is already the game SWF, inject the interceptor
+            # into it directly instead of aborting initialization.
+            logging.warning(
+                "No 4399 wrapper found; injecting the downloaded SWF directly"
+            )
     else:
         game_swf = out / "_Game.bin"
         if not game_swf.exists():
@@ -84,12 +88,25 @@ def init(args):
         baseurl = urlparse(swf_url)
         basepath = PurePosixPath(unquote(baseurl.path))
         baseurl = baseurl._replace(path=f"{basepath.parent}").geturl() + "/"
+        previous_balance = None
+        previous_config = out / "game.json"
+        if previous_config.exists():
+            try:
+                old_config = json.loads(
+                    previous_config.read_text(encoding="utf-8-sig")
+                )
+                if isinstance(old_config, dict) and "balance" in old_config:
+                    previous_balance = old_config["balance"]
+            except (OSError, ValueError):
+                previous_balance = None
         game_config = {
             "gamefile": str(game_swf),
             "baseurl": str(baseurl),
             "saveName": "test",
             "savePath": "/",
         }
+        if previous_balance is not None:
+            game_config["balance"] = previous_balance
         with open(out / "game.json", "w") as f:
             json.dump(game_config, f, ensure_ascii=False, indent=4)
     logging.info("Done")
