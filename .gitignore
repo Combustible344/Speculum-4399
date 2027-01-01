@@ -1,7 +1,12 @@
 /.venv
+/.python-version
+/.pytest_cache
 /.vscode
 /swfutil/.idea
 /out/*
+/packs/
+/runtime_cache/
+/tools/
 /swfutil/libs/*
 !.gitkeep
 .env

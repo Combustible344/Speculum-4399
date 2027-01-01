@@ -134,6 +134,26 @@ def run(args):
         server.serve_forever()
 
 
+def pack(args):
+    from speculum.archive import run_pack
+
+    raise SystemExit(run_pack(args))
+
+
+def add_pack_subcommand(subparsers):
+    try:
+        from speculum.archive import add_pack_arguments
+    except ModuleNotFoundError:
+        return
+    parser_pack = subparsers.add_parser(
+        "pack",
+        aliases=["p"],
+        help="Bundle collected game SWFs and the dynamic injection project into a ZIP",
+    )
+    add_pack_arguments(parser_pack)
+    parser_pack.set_defaults(func=pack)
+
+
 parser = ArgumentParser()
 parser.set_defaults(func=lambda _: parser.print_help())
 subparsers = parser.add_subparsers()
@@ -149,6 +169,8 @@ parser_run.add_argument(
     "--inject-nested", action="store_true", help="Inject nested swf"
 )
 parser_run.set_defaults(func=run)
+
+add_pack_subcommand(subparsers)
 
 parser_clean = subparsers.add_parser("clean", help="Clean up the generated files")
 parser_clean.set_defaults(
