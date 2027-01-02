@@ -234,10 +234,10 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 当前《双刃战士》(Double Edged) 配置：
 
 - 左摇杆 / 十字键 → 跟随游戏内角色1的移动键（兜底为 `W` `A` `S` `D`）
-- A → 跟随攻击/对话键（兜底为 `J`；游戏对话逻辑也接受 P1 攻击键）
+- A → 跟随攻击键（兜底为 `J`；按住或等文字显示完后也能推进主对话）
 - B → 跟随跳跃键（兜底为 `K`）
 - X → 同时按下当前“攻击 + 跳跃”键（特殊攻击）
-- Y → `空格`（游戏的对话跳过条件之一，实测发送 `space (32)`）
+- Y → `空格`（推进主对话；必须等当前行文字显示完，按住可逐行推进）
 - Start → `Esc`，View → `Enter`，左摇杆按下 → `Esc`
 - LB、RB、右摇杆按下及 LT/RT 未绑定
 
@@ -246,13 +246,18 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 旧存档包需要重新打包才会包含它。
 
 诊断覆盖层默认开启（`"diag": true`），位于左上角，显示原生 `GameInput` 设备状态、轮询频率、已注入按键数、
-当前按钮/摇杆值、当前按住的键、实际 A/B/X/Y 映射以及对话跳过键。面板下方有 `[COPY LOG]` 和 `[MINIMIZE]`；
+当前按钮/摇杆值、当前按住的键、实际 A/B/X/Y 映射以及对话推进键。面板下方有 `[COPY LOG]` 和 `[MINIMIZE]`；
 折叠后可用 `[EXPAND]` 展开。需要关闭时设 `"diag": false`。
 
 运行日志由 `main.py run` 注入的本地接口自动写入运行目录中的 `out/gamepad-debug.log`，面板会显示该文件的
 绝对路径和保存状态（`saved` / `save failed`）。日志记录会话启动、配置、设备连接、按键按下/释放和错误；
 `COPY LOG` 可把内存中的完整日志复制到剪贴板。`SpeculumLoader` 还会捕获游戏未处理的错误并转发到面板，
 相同错误按 `消息 + 堆栈` 去重计数，只会记录首次完整堆栈和后续计数，不再每帧刷屏。
+
+对话按键补充：原版游戏的 `SpeechBubble.hide()` 只在当前行文字已经全部显示（`charCount >= 当前行长度`）
+且气泡未在淡入/淡出时生效；一次按键推进一行，文字还在逐字显示时按键会被忽略。**按住 Y（或物理空格）
+会在每行显示完后自动推进下一行，直到气泡淡出，但它不是瞬间跳过**。角色头顶的 `SpeechBubbleSmall`
+小气泡是自动淡出的战斗台词，原版不支持、手柄也不会跳过它。这里的行为来自游戏代码，不是手柄映射失效。
 
 完整实现思路、`GameInput` 控制 ID 对照、适配器扩展方式、打包与存档迁移说明见
 [docs/gamepad-injection.md](docs/gamepad-injection.md)。

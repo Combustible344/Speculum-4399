@@ -114,7 +114,7 @@ Python ctypes XInput（120Hz）
 | `BUTTON_4` | A | attack |
 | `BUTTON_5` | B | skill1 |
 | `BUTTON_6` | X | skill2（双刃战士里是特殊攻击） |
-| `BUTTON_7` | Y | skill3（双刃战士里是跳过对话/空格） |
+| `BUTTON_7` | Y | skill3（双刃战士里是空格，用于推进主对话） |
 | `BUTTON_8` | LB | skill4 |
 | `BUTTON_9` | RB | skill5 |
 | `BUTTON_10` | LT | 未映射（当前代码没有使用） |
@@ -316,19 +316,37 @@ LT/RT（BUTTON_10/11）目前未在 `GamepadBridge.pumpKeys()` 的动作对象�
 - `attack` → 兜底 `j`（A 按钮）；
 - `skill1` → 兜底 `k`（B 按钮）；
 - `skill2` → 兜底 `["j","k"]`（X 按钮，同时按攻击+跳跃 = 特殊攻击）；
-- `skill3` → `space`（Y 按钮，跳过对话）；
+- `skill3` → `space`（Y 按钮，推进主对话；当前行显示完后生效）；
 - `skill6` → `escape`（Start 菜单键）；
 - `start` → `enter`（View 返回键）；
 - `back` → `escape`（L3）。
 
 > 实际游戏内按键可能与玩家口头描述不同。我们实测旧存档里角色 1 的 `custom_keys` 实际为 `W,S,A,D,G,H`（G/H 攻击跳跃），而不是 `J,K`。不要猜存档内容，以游戏实际 `Key.custom` 为准；适配器会读取它，诊断层 `map`/`held` 也能直接看到实际发送的键。
 >
-> 对话跳过：反编译的 `FightingGameMain.update()` 在语音气泡分支中判断 `Key.isDown(Key.SPACE) || Key.customDown(4) || Key.customDown(10)`，命中后调用 `root.speechBubble.hide()`，淡出完成时 `restartCharacters()`。`Key.isDown(Key.SPACE)` 读取的是游戏 `Key.keysDown[32]`，而 `KeyInjector` 合成的 `keyCode=32` 事件会由游戏的 stage listener 写入同一张表；`Key.customDown(4)` 则是玩家 1 的攻击键。因此在《双刃战士》里：
-> - **Y 键** → `skill3` → `space`，可跳过对话；
-> - **A 键** → 跟随游戏攻击键（`Key.custom[4]`），同样满足对话跳过条件；
+> 对话推进：反编译的 `FightingGameMain.update()` 在语音气泡分支中判断 `Key.isDown(Key.SPACE) || Key.customDown(4) || Key.customDown(10)`，命中后调用 `root.speechBubble.hide()`，淡出完成时 `restartCharacters()`。`Key.isDown(Key.SPACE)` 读取的是游戏 `Key.keysDown[32]`，而 `KeyInjector` 合成的 `keyCode=32` 事件会由游戏的 stage listener 写入同一张表；`Key.customDown(4)` 则是玩家 1 的攻击键。因此在《双刃战士》里：
+> - **Y 键** → `skill3` → `space`，可推进并最终关闭主对话（当前行文字显示完后生效）；
+> - **A 键** → 跟随游戏攻击键（`Key.custom[4]`），同样满足对话推进条件；
 > - 真实键盘空格也仍然有效。
 >
-> 运行日志实测出现过 `key down space (32) action=skill3` / `key up space (32) action=skill3`，说明 Y→space 的注入确实到达了事件层；若某个对话按一次没有结束，是因为游戏需要淡出，可在气泡仍在时再按一次或按住。
+> 运行日志实测出现过 `key down space (32) action=skill3` / `key up space (32) action=skill3`，说明 Y→space 的注入确实到达了合成事件层。但**是否立即推进/隐藏对话由游戏自己的 `SpeechBubble.hide()` 决定**，我们的注入层没有改它。反编译的 `SpeechBubble.as` 中：
+>
+> ```as3
+> internal function hide() : * {
+>     if (fade == 0 && charCount >= speech[当前行].length) {
+>         ++当前行索引;
+>         if (还有下一行) { 清空文本; charCount = 0; }
+>         else { fade = OUT; }
+>     }
+> }
+> ```
+>
+> - 文字还在逐字显示（`charCount < 行长度`）时，按空格/Y 会被 `hide()` 忽略；
+> - 一次按键只推进一行，不是瞬间关闭整个对话；
+> - **按住 Y 或物理空格**时，`Key.isDown(SPACE)` 每帧为真，当前行显示完后会自动进入下一行，逐行等到全部显示完再淡出；
+> - 原版物理空格与 Y 映射的 `space` 走完全相同的游戏分支，行为一致；
+> - 敌人/角色头顶的 `SpeechBubbleSmall` 是另一套实现（没有跳过输入，显示完等待 30 帧后自动淡出），原版和手柄都不支持跳过这类小气泡。
+>
+> 因此“按一下 Y 没反应”通常是按下时当前行文字尚未显示完，或按的是不可跳过的小气泡；不是 Y→space 映射丢失。若希望“一次按键瞬间关闭整个对话”，需要修改游戏 `SpeechBubble` 的逐字/多行逻辑（游戏特定补丁），当前实现刻意保持原版行为。
 
 ## 7. 通用键位适配器 `IKeyProvider`
 
@@ -460,7 +478,7 @@ write_gamepad_config(
 - **发送失败的 payload 不会自动重新入队**：它仍保留在内存 `logText`（可用 `COPY LOG` 取出），但日志文件中可能缺这段。因此如果面板显示 `save failed`，先检查本地代理是否还在运行、端口是否对应，再点 `COPY LOG` 保存；
 - 日志只记录状态变化、设备/配置事件和输入 press/release，不记录每个 tick 的摇杆采样，`diagKeys` 的自动重复 trace 也不刷入日志文件，避免日志膨胀。
 
-`InputActions` 新增了可选回调 `onKeyChange(kind, keyCode, action)`：`GamepadBridge` 在构造后设置为 `onActionKeyChange`，所以日志中的 `key down/up <键名> (<keyCode>) action=<逻辑动作>` 直接反映合成层的每次状态变化。测试 Y 跳过对话时，日志出现 `key down space (32) action=skill3` 即可确认链路已经发到事件层。
+`InputActions` 新增了可选回调 `onKeyChange(kind, keyCode, action)`：`GamepadBridge` 在构造后设置为 `onActionKeyChange`，所以日志中的 `key down/up <键名> (<keyCode>) action=<逻辑动作>` 直接反映合成层的每次状态变化。测试 Y 推进对话时，日志出现 `key down space (32) action=skill3` 只能确认事件已发到合成层；游戏是否推进还取决于 `SpeechBubble.hide()` 的当前文字是否显示完，不能用这一行日志断言对话已经关闭。
 
 ### 8.5 捕获游戏未处理错误并去重
 
@@ -570,7 +588,7 @@ runtime_cache\<包SHA256>\run\
 - [ ] 面板的 `log file:` 路径确实存在，且日志包含 `session start`、`device selected`、`key down/up ... action=...`；
 - [ ] 日志接口可访问：`HTTP 200` 且文件追加 UTF-8 内容；若显示 `save failed`，检查 `HANDLERS["post"]["api.speculum.fake"]` 是否包含 `/__gamepad_log`；
 - [ ] 构造/触发一次未捕获错误（或观察 `CharacterFinal.updateClip()` 复现），面板 `errors` 的 total 增长、unique 只增一次，日志首次出现完整堆栈、后续按 10/100/1000 计数，不刷屏；
-- [ ] Y 按钮日志显示 `key down space (32) action=skill3`，游戏对话可隐藏；A 按钮按当前攻击键同样能触发对话跳过；
+- [ ] Y 按钮日志显示 `key down space (32) action=skill3`；等当前行文字显示完后按住 Y，主对话能逐行推进并最终隐藏；A 按钮按当前攻击键同样满足推进条件；角色头顶小气泡不可跳过（原版设计）；
 - [ ] 退出游戏后日志文件仍能打开；新包运行时路径显示为新 hash 的 `run\out\gamepad-debug.log`；
 - [ ] 重新打包后的新包包含新的 `injection/core/speculum/gamepad/*.as`、`injection/main.py`、`injection/core/gamepad.json`，且不含旧 Python 桥文件；
 - [ ] 新包运行缓存中已迁移需要的 `.sol`（若依赖旧改键/进度）。
@@ -603,7 +621,7 @@ runtime_cache\<包SHA256>\run\
 | 日志显示 `memory` | `gamepad.json` 是否由最新 `main.py run` 写出并包含 `logUrl`/`logFile`；是否直接双击了 SWF 而没有启动本地代理 |
 | 日志显示 `save failed` | 本地代理是否还在；POST 地址是否保留 `/+http://api.speculum.fake/__gamepad_log`；`backends/handler.py` 是否有 `/__gamepad_log` handler；查看代理控制台错误 |
 | 面板 `errors` 一直增加但日志文件没刷屏 | 这是去重设计：完整堆栈只记首次；查看日志中的 `[ERROR x10/x100/x1000]` 或点 `[COPY LOG]` 拿完整内存日志 |
-| 按 Y 对话不消失 | 先看 `dialog skip: Y=space`；日志是否出现 `key down space (32) action=skill3`；气泡是否已进入淡出（再按一次或按住）；若映射被改，恢复 `skill3: {"key":"space"}` |
+| 按 Y 对话不推进/不消失 | 先看 `dialog skip: Y=space`；日志是否出现 `key down space (32) action=skill3`；当前行文字是否已经显示完（未显示完时 `SpeechBubble.hide()` 会忽略按键，一次只推进一行，建议按住 Y）；是否是角色头顶自动淡出的 `SpeechBubbleSmall` 小气泡（原版不可跳过）；若映射被改，恢复 `skill3: {"key":"space"}` |
 | 改了代码但游戏没变化 | 只重新打包了存档？必须重新编译 `Main.swf`（`main.py init` 或重建 loader）；是否清除了旧运行缓存/重新选择新包 |
 
 ## 13. 关键提交历史（参考）
@@ -612,6 +630,6 @@ runtime_cache\<包SHA256>\run\
 - `2e25318`：降低摇杆阈值、允许斜向、提高轮询/关闭 Nagle
 - `d21e218`：逐帧处理 socket 帧、短按 50ms 保持、可折叠诊断
 - `937eac0`：**改为纯 ActionScript `flash.ui.GameInput`，删除 Python 桥**（当前采用的方向）
-- 本次改动（`0.3.0-native`）：诊断面板改版（COPY LOG / MINIMIZE / EXPAND）、运行日志 `out/gamepad-debug.log` 经由本地 `/__gamepad_log` 落盘、`UncaughtErrorEvent` 捕获游戏未处理错误并按消息+堆栈去重、按键 press/release 日志、Y/A 跳过对话链路验证。
+- 本次改动（`0.3.0-native`）：诊断面板改版（COPY LOG / MINIMIZE / EXPAND）、运行日志 `out/gamepad-debug.log` 经由本地 `/__gamepad_log` 落盘、`UncaughtErrorEvent` 捕获游戏未处理错误并按消息+堆栈去重、按键 press/release 日志、Y/A 对话推进链路的日志验证（实际推进规则由游戏 `SpeechBubble.hide()` 决定）。
 
 后续修改手柄层时，请以最新提交和本文第 1~12 节的实际代码为准，不要回到已被验证体验很差的 Python/socket 主路径。
