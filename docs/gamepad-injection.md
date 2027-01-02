@@ -146,6 +146,8 @@ Python ctypes XInput（120Hz）
 
 错误监听是同一个 `onUncaughtError(UncaughtErrorEvent)`：调用 `preventDefault()` 阻止调试器/默认处理器继续刷屏，从 `event.error` 提取 `message` 和 `getStackTrace()`，然后转发给 `gamepad.recordError(message, stack)`。主 SWF 的错误和游戏 SWF 的错误都会进入同一个面板/日志。监听安装失败或游戏对象尚未准备好时，用 `try/catch` 保护，不影响游戏启动。
 
+加载非常早期、`GamepadBridge` 尚未创建时抛出的错误会先进入 `SpeculumLoader.pendingErrors` 数组，等 `startGamepad()` 创建并 `attach` 手柄层后逐条补交给 `recordError()`；因此不会因为面板还没准备好而丢失。
+
 ### 5.2 `core/speculum/gamepad/GamepadBridge.as`
 
 当前核心（原生 `GameInput` 版本，`VERSION = "0.3.0-native"`）。负责：

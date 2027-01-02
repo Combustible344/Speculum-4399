@@ -30,6 +30,8 @@ package speculum.loader
 		private var formatter:DateTimeFormatter = new DateTimeFormatter(LocaleID.DEFAULT);
 		/** Kept public so the injected pad layer cannot be garbage collected. */
 		public var gamepad:GamepadBridge = null;
+		/** Uncaught errors seen before GamepadBridge exists; flushed in startGamepad(). */
+		private var pendingErrors:Array = [];
 
 		public function SpeculumLoader(params:Object = null):void
 		{
@@ -145,6 +147,10 @@ package speculum.loader
 				{
 				}
 			}
+			else
+			{
+				this.pendingErrors.push({message: message, stack: stack});
+			}
 		}
 
 		/**
@@ -163,6 +169,20 @@ package speculum.loader
 				this.gamepad = new GamepadBridge();
 				this.gamepad.attach(stage);
 				trace("[speculum] gamepad layer attached");
+				for (var i:int = 0; i < this.pendingErrors.length; i++)
+				{
+					var pending:Object = this.pendingErrors[i];
+					try
+					{
+						this.gamepad.recordError(
+							String(pending.message), String(pending.stack)
+						);
+					}
+					catch (ignorePending:Error)
+					{
+					}
+				}
+				this.pendingErrors = [];
 			}
 			catch (error:Error)
 			{
