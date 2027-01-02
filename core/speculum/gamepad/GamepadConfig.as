@@ -45,8 +45,11 @@ package speculum.gamepad
          */
         public var portFile:String = "gamepad.port";
         public var pollIntervalMs:int = 8;
-        public var diag:Boolean = true;
+        public var diag:Boolean = false;
         public var diagKeys:Boolean = false;
+        public var diagMinimized:Boolean = false;
+        /** Keep synthetic keys down this long so 30 fps games see short taps. */
+        public var minKeyHoldMs:Number = 50;
         /**
          * Optional adapter that mirrors the game's own key-binding table into
          * this config at runtime. Empty = only the static mapping below.
@@ -127,6 +130,14 @@ package speculum.gamepad
             if (json.diagKeys != undefined)
             {
                 config.diagKeys = Boolean(json.diagKeys);
+            }
+            if (json.diagMinimized != undefined)
+            {
+                config.diagMinimized = Boolean(json.diagMinimized);
+            }
+            if (json.minKeyHoldMs != undefined)
+            {
+                config.minKeyHoldMs = Number(json.minKeyHoldMs);
             }
             if (json.gameKeyProvider != undefined)
             {

@@ -108,7 +108,7 @@ package speculum.gamepad
          * Consume a freshly read socket chunk. Returns how many complete frames
          * were folded into the current state.
          */
-        public function feed(bytes:ByteArray):int
+        public function feed(bytes:ByteArray, onFrame:Function = null):int
         {
             var consumed:int = 0;
             if (bytes != null && bytes.length > 0)
@@ -155,6 +155,10 @@ package speculum.gamepad
                 rt = rtIn;
                 frameCount++;
                 consumed++;
+                if (onFrame != null)
+                {
+                    onFrame();
+                }
             }
             return consumed;
         }

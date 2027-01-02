@@ -34,8 +34,13 @@ package speculum.gamepad
         private var _held:Object = {};
         /** keyCode -> how many actions currently hold it via acquire(). */
         private var _refs:Object = {};
+        /** keyCode -> getTimer() when the current press started. */
+        private var _pressedAt:Object = {};
+        /** keyCode -> deferred KEY_UP deadline (short taps held for _minHoldMs). */
+        private var _releaseDue:Object = {};
         private var _initialDelay:Number = 400;
         private var _repeatInterval:Number = 45;
+        private var _minHoldMs:Number = 50;
 
         public var injectedCount:int = 0;
         /** Set when the runtime refused to carry a forged key code. */
@@ -59,6 +64,16 @@ package speculum.gamepad
         {
             _initialDelay = initialDelayMs;
             _repeatInterval = intervalMs;
+        }
+
+        /**
+         * Minimum time a synthetic key stays down, even if the pad button is
+         * released immediately. Games that poll at 30 fps lose very short taps
+         * when KEY_UP arrives before the next game frame.
+         */
+        public function setMinHold(ms:Number):void
+        {
+            _minHoldMs = ms < 0 ? 0 : ms;
         }
 
         public function isHeld(keyCode:int):Boolean
@@ -92,7 +107,8 @@ package speculum.gamepad
          *        wrong) for skills.
          */
         public function set(keyCode:int, down:Boolean, repeat:Boolean = false):void
-        {            if (keyCode < 0)
+        {
+            if (keyCode < 0)
             {
                 return;
             }
@@ -103,7 +119,10 @@ package speculum.gamepad
                 {
                     return;
                 }
-                _held[keyCode] = repeat ? getTimer() + _initialDelay : -1;
+                var now:Number = getTimer();
+                _held[keyCode] = repeat ? now + _initialDelay : -1;
+                _pressedAt[keyCode] = now;
+                delete _releaseDue[keyCode];
                 dispatch(keyCode, KeyboardEvent.KEY_DOWN);
             }
             else
@@ -112,7 +131,23 @@ package speculum.gamepad
                 {
                     return;
                 }
+                var pressed:Number = _pressedAt[keyCode] == undefined
+                    ? 0
+                    : Number(_pressedAt[keyCode]);
+                var elapsed:Number = getTimer() - pressed;
+                if (_minHoldMs > 0 && elapsed < _minHoldMs)
+                {
+                    // Keep it down until at least one game poll can see it.
+                    _held[keyCode] = -1;
+                    _releaseDue[keyCode] = getTimer() + (_minHoldMs - elapsed);
+                    trace("[gamepad] short tap " + EKey.describe(keyCode)
+                        + " (" + keyCode + "), holding "
+                        + Math.round(_minHoldMs - elapsed) + "ms more");
+                    return;
+                }
                 delete _held[keyCode];
+                delete _pressedAt[keyCode];
+                delete _releaseDue[keyCode];
                 dispatch(keyCode, KeyboardEvent.KEY_UP);
             }
         }
@@ -164,6 +199,24 @@ package speculum.gamepad
         public function flush():void
         {
             var now:Number = getTimer();
+            var releaseCodes:Array = [];
+            for (var pending:String in _releaseDue)
+            {
+                if (now >= Number(_releaseDue[pending]))
+                {
+                    releaseCodes.push(pending);
+                }
+            }
+            for (var r:int = 0; r < releaseCodes.length; r++)
+            {
+                var releaseKey:String = releaseCodes[r];
+                delete _releaseDue[releaseKey];
+                delete _held[releaseKey];
+                delete _pressedAt[releaseKey];
+                dispatch(int(releaseKey), KeyboardEvent.KEY_UP);
+                trace("[gamepad] deferred release " + EKey.describe(int(releaseKey))
+                    + " (" + int(releaseKey) + ")");
+            }
             for (var key:String in _held)
             {
                 var due:Number = _held[key];
@@ -182,10 +235,13 @@ package speculum.gamepad
             // Clear the reference counts too, otherwise the next acquire() would
             // see a non-zero count and never actually press the key again.
             _refs = {};
+            _releaseDue = {};
+            _pressedAt = {};
             var codes:Array = heldCodes();
             for (var i:int = 0; i < codes.length; i++)
             {
-                set(codes[i], false);
+                delete _held[codes[i]];
+                dispatch(codes[i], KeyboardEvent.KEY_UP);
             }
         }
 

@@ -12,6 +12,8 @@
     "pollIntervalMs": 8,
     "diag": false,
     "diagKeys": false,
+    "diagMinimized": false,
+    "minKeyHoldMs": 50,
     "gameKeyProvider": "nitrome",
     "gameKeyClass": "com.nitrome.game.Key",
     "gameKeyPlayer": 1,

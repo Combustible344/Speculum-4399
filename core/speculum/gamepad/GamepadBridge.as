@@ -4,6 +4,7 @@ package speculum.gamepad
     import flash.display.Stage;
     import flash.events.Event;
     import flash.events.IOErrorEvent;
+    import flash.events.MouseEvent;
     import flash.events.ProgressEvent;
     import flash.events.SecurityErrorEvent;
     import flash.events.TimerEvent;
@@ -76,6 +77,11 @@ package speculum.gamepad
         private var _dataEvents:int = 0;
         private var _parseAttempts:int = 0;
         private var _tickTimer:Timer = null;
+        private var _stageRef:Stage = null;
+        private var diagMinimized:Boolean = false;
+        private var _fps:Number = 0;
+        private var _lastFpsAt:Number = 0;
+        private var _lastFpsFrames:int = 0;
 
         /** Fast timer fallback; socket data events drive input immediately. */
         private static const TICK_INTERVAL_MS:Number = 16;
@@ -154,6 +160,7 @@ package speculum.gamepad
 
         private function onStage(stageNow:Stage):void
         {
+            _stageRef = stageNow;
             injector = new KeyInjector(stageNow);
             applyConfig();
 
@@ -169,11 +176,6 @@ package speculum.gamepad
             _tickTimer.addEventListener(TimerEvent.TIMER, onTick);
             _tickTimer.start();
 
-            if (config.diag)
-            {
-                buildDiag(stageNow);
-                stageNow.addEventListener(Event.RESIZE, layoutDiag);
-            }
             trace("[gamepad] onStage(): timer started at " + TICK_INTERVAL_MS + "ms, diag="
                   + config.diag + " port=" + config.port);
 
@@ -279,6 +281,7 @@ package speculum.gamepad
             if (injector != null)
             {
                 injector.setRepeat(config.repeatInitialDelayMs, config.repeatIntervalMs);
+                injector.setMinHold(config.minKeyHoldMs);
             }
             if (actions != null)
             {
@@ -289,6 +292,17 @@ package speculum.gamepad
                 // that case, "no input" and "no visibility" look identical.
                 actions.traceKeys = config.diagKeys || config.diag;
                 configureKeyProvider();
+                if (config.diag)
+                {
+                    if (diagHost == null && _stageRef != null)
+                    {
+                        buildDiag(_stageRef);
+                    }
+                }
+                else if (diagHost != null)
+                {
+                    destroyDiag();
+                }
                 trace("[gamepad] config applied: diagKeys=" + config.diagKeys
                       + " traceKeys=" + actions.traceKeys
                       + " diag=" + config.diag
@@ -542,6 +556,8 @@ package speculum.gamepad
 
         private function disposing():void
         {
+            destroyDiag();
+            _stageRef = null;
             if (pollTimer != null)
             {
                 pollTimer.stop();
@@ -633,7 +649,11 @@ package speculum.gamepad
                 socket.readBytes(chunk, 0, available);
                 bytesReceived += available;
                 var before:int = input.frameCount;
-                input.feed(chunk);
+                // Process EVERY frame in this chunk, not only the last state.
+                // TCP/Flash can coalesce several 14-byte frames into one read;
+                // a quick A tap whose down+up arrived together used to vanish
+                // before pumpKeys() ever saw the pressed state.
+                input.feed(chunk, function():void { pumpKeys(); });
                 if (config.diag)
                 {
                     // A silent parse failure is the single most confusing state:
@@ -880,24 +900,27 @@ package speculum.gamepad
         private function buildDiag(stageNow:Stage):void
         {
             diagHost = new Sprite();
-            diagHost.mouseEnabled = false;
-            diagHost.mouseChildren = false;
+            diagHost.mouseEnabled = true;
+            diagHost.mouseChildren = true;
 
             diag = new TextField();
             diag.selectable = false;
-            diag.mouseEnabled = false;
+            diag.mouseEnabled = true;
             diag.multiline = true;
             diag.wordWrap = false;
             diag.background = true;
             diag.backgroundColor = 0x000000;
-            diag.alpha = 0.72;
+            diag.alpha = 0.78;
             diag.defaultTextFormat = new TextFormat("_typewriter", 11, 0x9BE564);
             diag.text = "[gamepad] " + VERSION + " booting";
-            diag.width = 460;
-            diag.height = 116;
+            diag.width = 480;
+            diag.height = 160;
+            diag.addEventListener(MouseEvent.CLICK, toggleDiag);
+            diagMinimized = config.diagMinimized;
 
             diagHost.addChild(diag);
             stageNow.addChild(diagHost);
+            stageNow.addEventListener(Event.RESIZE, layoutDiag);
             try
             {
                 // Above the game's own overlay layers, which sit well under this.
@@ -907,6 +930,32 @@ package speculum.gamepad
             {
             }
             layoutDiag(null);
+        }
+
+        private function destroyDiag():void
+        {
+            if (diag != null)
+            {
+                diag.removeEventListener(MouseEvent.CLICK, toggleDiag);
+                diag = null;
+            }
+            if (_stageRef != null)
+            {
+                _stageRef.removeEventListener(Event.RESIZE, layoutDiag);
+            }
+            if (diagHost != null && diagHost.parent != null)
+            {
+                diagHost.parent.removeChild(diagHost);
+            }
+            diagHost = null;
+        }
+
+        /** Click the overlay to switch between compact one-line and full info. */
+        private function toggleDiag(event:MouseEvent):void
+        {
+            diagMinimized = !diagMinimized;
+            lastDiagUpdate = 0;
+            updateDiag();
         }
 
         private function layoutDiag(event:Event):void
@@ -926,21 +975,53 @@ package speculum.gamepad
                 return;
             }
             var now:Number = getTimer();
+            if (_lastFpsAt == 0)
+            {
+                _lastFpsAt = now;
+                _lastFpsFrames = input.frameCount;
+            }
+            else if (now - _lastFpsAt >= 500)
+            {
+                _fps = (input.frameCount - _lastFpsFrames) * 1000 / (now - _lastFpsAt);
+                _lastFpsAt = now;
+                _lastFpsFrames = input.frameCount;
+            }
             if (now - lastDiagUpdate < 100)
             {
                 return;
             }
             lastDiagUpdate = now;
 
+            if (diagMinimized)
+            {
+                diag.width = 330;
+                diag.height = 18;
+                diag.text = "[gamepad] " + (connected ? "ON" : "OFF")
+                    + " " + Math.round(_fps) + "fps"
+                    + " | click to expand";
+                return;
+            }
+
+            diag.width = 480;
+            diag.height = config.diagKeys ? 250 : 170;
             var lines:Array = [];
-            lines.push("[gamepad] v" + VERSION + "  " + config.host + ":" + config.port + "  " + status);
+            lines.push("[gamepad] v" + VERSION + " " + config.host + ":" + config.port
+                + " " + status + "  (click to minimize)");
             lines.push(
                 "link: " + (connected ? "UP" : (connecting ? "connecting" : "DOWN"))
+                + "   fps=" + Math.round(_fps)
                 + "   frames=" + input.frameCount
                 + "  bytes=" + bytesReceived
                 + "  injected=" + injector.injectedCount
             );
-            lines.push("pad: " + input.buttonHex() + "  LX=" + input.lx + " LY=" + input.ly);
+            lines.push("pad: buttons=" + input.buttonHex()
+                + "  LX=" + input.lx + " LY=" + input.ly
+                + "  LT=" + input.lt + " RT=" + input.rt);
+            lines.push("held: " + actions.heldSnapshot());
+            lines.push("map: A=" + config.describe("attack")
+                + "  B=" + config.describe("skill1")
+                + "  X=" + config.describe("skill2")
+                + "  Y=" + config.describe("skill3"));
             if (config.diagKeys)
             {
                 for (var i:int = 0; i < GamepadConfig.DIAG_ACTIONS.length; i++)
