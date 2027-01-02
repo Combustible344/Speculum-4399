@@ -10,6 +10,7 @@ package speculum.gamepad
     import flash.net.URLRequest;
     import flash.text.TextField;
     import flash.text.TextFormat;
+    import flash.system.System;
     import flash.ui.GameInput;
     import flash.ui.GameInputControl;
     import flash.ui.GameInputDevice;
@@ -34,7 +35,7 @@ package speculum.gamepad
      */
     public class GamepadBridge extends Sprite
     {
-        public static const VERSION:String = "0.2.0-native";
+        public static const VERSION:String = "0.3.0-native";
 
         private var config:GamepadConfig;
         private var injector:KeyInjector;
@@ -59,12 +60,29 @@ package speculum.gamepad
         private var _fps:Number = 0;
         private var _lastFpsAt:Number = 0;
         private var _lastFpsFrames:int = 0;
+        private var copyBtn:TextField = null;
+        private var foldBtn:TextField = null;
+        private var _copyStatus:String = "";
+
+        private var logTimer:Timer = null;
+        private var logLoader:URLLoader = null;
+        private var logQueue:Array = [];
+        private var logText:String = "";
+        private var logStatus:String = "memory";
+        private var _errorTotal:int = 0;
+        private var _errorUnique:int = 0;
+        private var _errorMap:Object = {};
+        private var _lastErrorShort:String = "";
+        private var _lastHeldLogged:String = "";
 
         public function GamepadBridge()
         {
             config = new GamepadConfig();
             actions = new InputActions(config);
+            actions.onKeyChange = onActionKeyChange;
             initGameInput();
+            logLine("session start native=" + VERSION + " GameInputSupported="
+                + GameInput.isSupported + " devices=" + GameInput.numDevices);
             loadConfig();
         }
 
@@ -101,10 +119,12 @@ package speculum.gamepad
             tickTimer.start();
             trace("[gamepad] native attach(): stage=" + stageRef
                 + " timer=" + tickTimer.delay + "ms status=" + status);
+            logLine("attach: timer=" + tickTimer.delay + "ms status=" + status);
         }
 
         private function disposing():void
         {
+            flushLogQueue();
             destroyDiag();
             stageNow = null;
             if (tickTimer != null)
@@ -112,6 +132,12 @@ package speculum.gamepad
                 tickTimer.stop();
                 tickTimer.removeEventListener(TimerEvent.TIMER, onTick);
                 tickTimer = null;
+            }
+            if (logTimer != null)
+            {
+                logTimer.stop();
+                logTimer.removeEventListener(TimerEvent.TIMER, onLogTimer);
+                logTimer = null;
             }
             if (injector != null)
             {
@@ -122,27 +148,34 @@ package speculum.gamepad
         private function onTick(event:TimerEvent):void
         {
             _frameCount++;
-            if (injector == null)
+            try
             {
-                return;
-            }
-            if (device == null)
-            {
-                if (!scanDevices())
+                if (injector == null)
                 {
-                    injector.releaseAll();
-                    if (config.diag) updateDiag();
                     return;
                 }
+                if (device == null)
+                {
+                    if (!scanDevices())
+                    {
+                        injector.releaseAll();
+                        if (config.diag) updateDiag();
+                        return;
+                    }
+                }
+                if (!device.enabled)
+                {
+                    try { device.enabled = true; } catch (error:Error) { }
+                }
+                pumpKeys();
+                if (config.diag)
+                {
+                    updateDiag();
+                }
             }
-            if (!device.enabled)
+            catch (error:Error)
             {
-                try { device.enabled = true; } catch (error:Error) { }
-            }
-            pumpKeys();
-            if (config.diag)
-            {
-                updateDiag();
+                recordError("GamepadBridge.onTick: " + error.message, error.getStackTrace());
             }
         }
 
@@ -190,11 +223,14 @@ package speculum.gamepad
             status = "ready: " + device.name;
             trace("[gamepad] native device selected: " + device.name
                 + " id=" + device.id + " controls=" + device.numControls);
+            logLine("device selected: " + device.name + " id=" + device.id
+                + " controls=" + device.numControls);
         }
 
         private function onDeviceAdded(event:GameInputEvent):void
         {
             trace("[gamepad] DEVICE_ADDED " + event.device);
+            logLine("DEVICE_ADDED " + event.device);
             if (device == null)
             {
                 selectDevice(event.device as GameInputDevice);
@@ -204,6 +240,7 @@ package speculum.gamepad
         private function onDeviceRemoved(event:GameInputEvent):void
         {
             trace("[gamepad] DEVICE_REMOVED " + event.device);
+            logLine("DEVICE_REMOVED " + event.device);
             if (event.device == device)
             {
                 device = null;
@@ -259,6 +296,10 @@ package speculum.gamepad
                 + " diagKeys=" + config.diagKeys
                 + " provider=" + config.gameKeyProvider
                 + " poll=" + config.pollIntervalMs + "ms");
+            logLine("config: diag=" + config.diag + " diagKeys=" + config.diagKeys
+                + " provider=" + config.gameKeyProvider
+                + " poll=" + config.pollIntervalMs + "ms"
+                + " logFile=" + config.logFile);
             applyConfig();
         }
 
@@ -284,6 +325,7 @@ package speculum.gamepad
             }
             actions.traceKeys = config.diagKeys || config.diag;
             configureKeyProvider();
+            startLogTimer();
             if (config.diag)
             {
                 if (diagHost == null && stageNow != null)
@@ -299,6 +341,16 @@ package speculum.gamepad
                 + " traceKeys=" + actions.traceKeys
                 + " provider=" + config.gameKeyProvider
                 + " minHold=" + config.minKeyHoldMs + "ms");
+            logLine("config applied: diag=" + config.diag
+                + " traceKeys=" + actions.traceKeys
+                + " provider=" + config.gameKeyProvider
+                + " minHold=" + config.minKeyHoldMs + "ms");
+        }
+
+        private function onActionKeyChange(kind:String, code:int, action:String):void
+        {
+            logLine("key " + kind + " " + EKey.describe(code) + " (" + code
+                + ") action=" + action);
         }
 
         private function configureKeyProvider():void
@@ -388,6 +440,153 @@ package speculum.gamepad
             return {left: left, right: right, up: up, down: down};
         }
 
+        // -- logging and error collection -----------------------------------
+
+        private function stamp():String
+        {
+            var d:Date = new Date();
+            function p(n:int):String
+            {
+                return n < 10 ? "0" + n : String(n);
+            }
+            return p(d.hours) + ":" + p(d.minutes) + ":" + p(d.seconds)
+                + "." + p(d.milliseconds);
+        }
+
+        public function logLine(message:String):void
+        {
+            var line:String = "[" + stamp() + "] " + message;
+            logText += line + "\n";
+            if (logText.length > 220000)
+            {
+                logText = logText.substr(logText.length - 160000);
+            }
+            logQueue.push(line + "\n");
+            if (logQueue.length > 2000)
+            {
+                logQueue.shift();
+            }
+            if (config != null && config.logUrl != "")
+            {
+                flushLogQueue();
+            }
+        }
+
+        /**
+         * Record an uncaught game error. The same message+stack is counted
+         * instead of flooding the log every frame; the full text is kept for
+         * clipboard export, while the HTTP log receives the first occurrence.
+         */
+        public function recordError(message:String, stack:String = ""):void
+        {
+            _errorTotal++;
+            var signature:String = message + "\n" + stack;
+            var entry:Object = _errorMap[signature];
+            if (entry == null)
+            {
+                entry = {count: 1, firstTick: _frameCount, message: message};
+                _errorMap[signature] = entry;
+                _errorUnique++;
+                logLine("[ERROR] " + message + (stack.length > 0 ? "\n" + stack : ""));
+            }
+            else
+            {
+                entry.count = int(entry.count) + 1;
+                if (entry.count == 10 || entry.count == 100 || entry.count % 1000 == 0)
+                {
+                    logLine("[ERROR x" + entry.count + "] " + message);
+                }
+            }
+            _lastErrorShort = message;
+            if (stack.length > 0)
+            {
+                var stackLines:Array = stack.split("\n");
+                for (var i:int = 0; i < stackLines.length; i++)
+                {
+                    var s:String = String(stackLines[i]);
+                    if (s.indexOf("at ") >= 0)
+                    {
+                        _lastErrorShort = message + " | " + s.replace(/^\s+/, "");
+                        break;
+                    }
+                }
+            }
+            lastDiagUpdate = 0;
+        }
+
+        private function startLogTimer():void
+        {
+            if (logTimer == null)
+            {
+                logTimer = new Timer(400);
+                logTimer.addEventListener(TimerEvent.TIMER, onLogTimer);
+                logTimer.start();
+            }
+            flushLogQueue();
+        }
+
+        private function onLogTimer(event:TimerEvent):void
+        {
+            flushLogQueue();
+        }
+
+        private function flushLogQueue():void
+        {
+            if (config == null || config.logUrl == "" || logQueue.length == 0
+                || logLoader != null)
+            {
+                return;
+            }
+            var payload:String = logQueue.join("");
+            logQueue = [];
+            var request:URLRequest = new URLRequest(config.logUrl);
+            request.method = "POST";
+            request.contentType = "text/plain; charset=utf-8";
+            request.data = payload;
+            var loader:URLLoader = new URLLoader();
+            loader.addEventListener(Event.COMPLETE, onLogComplete);
+            loader.addEventListener(flash.events.IOErrorEvent.IO_ERROR, onLogFailed);
+            loader.addEventListener(flash.events.SecurityErrorEvent.SECURITY_ERROR, onLogFailed);
+            logLoader = loader;
+            try
+            {
+                loader.load(request);
+            }
+            catch (error:Error)
+            {
+                logLoader = null;
+                logStatus = "save failed";
+            }
+        }
+
+        private function onLogComplete(event:Event):void
+        {
+            logLoader = null;
+            logStatus = "saved";
+            flushLogQueue();
+        }
+
+        private function onLogFailed(event:Event):void
+        {
+            logLoader = null;
+            logStatus = "save failed";
+        }
+
+        private function copyLog(event:MouseEvent):void
+        {
+            try
+            {
+                System.setClipboard(logText);
+                _copyStatus = "copied " + logText.length + " chars";
+            }
+            catch (error:Error)
+            {
+                _copyStatus = "copy failed: " + error.message;
+            }
+            lastDiagUpdate = 0;
+            updateDiag();
+        }
+
         // -- diagnostics ----------------------------------------------------
 
         private function buildDiag(stageRef:Stage):void
@@ -396,20 +595,23 @@ package speculum.gamepad
             diagHost.mouseEnabled = true;
             diagHost.mouseChildren = true;
             diag = new TextField();
-            diag.selectable = false;
+            diag.selectable = true;
             diag.mouseEnabled = true;
             diag.multiline = true;
-            diag.wordWrap = false;
+            diag.wordWrap = true;
             diag.background = true;
             diag.backgroundColor = 0x000000;
-            diag.alpha = 0.78;
+            diag.alpha = 0.82;
             diag.defaultTextFormat = new TextFormat("_typewriter", 11, 0x9BE564);
             diag.text = "[gamepad] native " + VERSION;
-            diag.width = 480;
-            diag.height = 150;
-            diag.addEventListener(MouseEvent.CLICK, toggleDiag);
+            diag.width = 538;
+            diag.height = 240;
             diagMinimized = config.diagMinimized;
+            copyBtn = makeDiagButton("[COPY LOG]", copyLog);
+            foldBtn = makeDiagButton("[MINIMIZE]", toggleDiag);
             diagHost.addChild(diag);
+            diagHost.addChild(copyBtn);
+            diagHost.addChild(foldBtn);
             stageRef.addChild(diagHost);
             stageRef.addEventListener(Event.RESIZE, layoutDiag);
             try
@@ -420,12 +622,36 @@ package speculum.gamepad
             layoutDiag(null);
         }
 
+        private function makeDiagButton(label:String, handler:Function):TextField
+        {
+            var button:TextField = new TextField();
+            button.selectable = false;
+            button.mouseEnabled = true;
+            button.background = true;
+            button.backgroundColor = 0x1F3A1F;
+            button.defaultTextFormat = new TextFormat("_typewriter", 11, 0xFFFFFF);
+            button.text = label;
+            button.width = 120;
+            button.height = 18;
+            button.addEventListener(MouseEvent.CLICK, handler);
+            return button;
+        }
+
         private function destroyDiag():void
         {
             if (diag != null)
             {
-                diag.removeEventListener(MouseEvent.CLICK, toggleDiag);
                 diag = null;
+            }
+            if (copyBtn != null)
+            {
+                copyBtn.removeEventListener(MouseEvent.CLICK, copyLog);
+                copyBtn = null;
+            }
+            if (foldBtn != null)
+            {
+                foldBtn.removeEventListener(MouseEvent.CLICK, toggleDiag);
+                foldBtn = null;
             }
             if (stageNow != null)
             {
@@ -475,15 +701,25 @@ package speculum.gamepad
                 diag.width = 330;
                 diag.height = 18;
                 diag.text = "[gamepad] " + (device != null ? "ON" : "OFF")
-                    + " " + Math.round(_fps) + "Hz | click to expand";
+                    + " " + Math.round(_fps) + "Hz errors=" + _errorTotal
+                    + " log=" + logStatus;
+                if (copyBtn != null) copyBtn.visible = false;
+                if (foldBtn != null)
+                {
+                    foldBtn.visible = true;
+                    foldBtn.text = "[EXPAND]";
+                    foldBtn.width = 80;
+                    foldBtn.x = 338;
+                    foldBtn.y = 0;
+                }
                 return;
             }
 
-            diag.width = 480;
-            diag.height = config.diagKeys ? 250 : 170;
+            diag.width = 538;
+            diag.height = config.diagKeys ? 340 : 280;
             var lines:Array = [];
             lines.push("[gamepad] native v" + VERSION + "  " + status
-                + "  (click to minimize)");
+                + "  errors=" + _errorTotal + " (unique " + _errorUnique + ")");
             lines.push("poll=" + Math.round(_fps) + "Hz  ticks=" + _frameCount
                 + "  injected=" + (injector != null ? injector.injectedCount : 0));
             var pressed:Array = [];
@@ -505,6 +741,18 @@ package speculum.gamepad
                 + "  B=" + config.describe("skill1")
                 + "  X=" + config.describe("skill2")
                 + "  Y=" + config.describe("skill3"));
+            lines.push("dialog skip: Y=" + config.describe("skill3")
+                + "  A=" + config.describe("attack"));
+            if (_lastErrorShort.length > 0)
+            {
+                lines.push("last error: " + _lastErrorShort);
+            }
+            lines.push("log file: " + (config.logFile.length > 0
+                ? config.logFile : "(not configured)") + " [" + logStatus + "]");
+            if (_copyStatus.length > 0)
+            {
+                lines.push("copy: " + _copyStatus);
+            }
             if (config.diagKeys)
             {
                 for (var i:int = 0; i < GamepadConfig.DIAG_ACTIONS.length; i++)
@@ -518,6 +766,20 @@ package speculum.gamepad
                 lines.push("!! runtime refused forged keyCode");
             }
             diag.text = lines.join("\n");
+            if (copyBtn != null)
+            {
+                copyBtn.visible = true;
+                copyBtn.x = 0;
+                copyBtn.y = diag.height + 2;
+            }
+            if (foldBtn != null)
+            {
+                foldBtn.visible = true;
+                foldBtn.text = "[MINIMIZE]";
+                foldBtn.width = 100;
+                foldBtn.x = 130;
+                foldBtn.y = diag.height + 2;
+            }
         }
     }
 }

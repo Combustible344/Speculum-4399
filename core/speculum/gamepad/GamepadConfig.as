@@ -48,6 +48,10 @@ package speculum.gamepad
         public var diag:Boolean = false;
         public var diagKeys:Boolean = false;
         public var diagMinimized:Boolean = false;
+        /** Optional local HTTP endpoint that persists diagnostic log lines. */
+        public var logUrl:String = "";
+        /** Absolute path shown in the panel and written by the log endpoint. */
+        public var logFile:String = "";
         /** Keep synthetic keys down this long so 30 fps games see short taps. */
         public var minKeyHoldMs:Number = 50;
         /**
@@ -134,6 +138,14 @@ package speculum.gamepad
             if (json.diagMinimized != undefined)
             {
                 config.diagMinimized = Boolean(json.diagMinimized);
+            }
+            if (json.logUrl != undefined)
+            {
+                config.logUrl = String(json.logUrl);
+            }
+            if (json.logFile != undefined)
+            {
+                config.logFile = String(json.logFile);
             }
             if (json.minKeyHoldMs != undefined)
             {

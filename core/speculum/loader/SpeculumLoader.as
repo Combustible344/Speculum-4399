@@ -5,6 +5,7 @@ package speculum.loader
 	import flash.system.Security;
 	import flash.display.Loader;
 	import flash.events.Event;
+	import flash.events.UncaughtErrorEvent;
 	import flash.display.DisplayObject;
 	import flash.events.DataEvent;
 	import flash.utils.setTimeout;
@@ -42,6 +43,16 @@ package speculum.loader
 		private function loadConfig(e:Event):void
 		{
 			removeEventListener(Event.ADDED_TO_STAGE, this.loadConfig);
+			try
+			{
+				this.loaderInfo.uncaughtErrorEvents.addEventListener(
+					UncaughtErrorEvent.UNCAUGHT_ERROR, this.onUncaughtError
+				);
+			}
+			catch (error:Error)
+			{
+				trace("[gamepad] could not install main error handler: " + error.message);
+			}
 			var loader:URLLoader = new URLLoader();
 			loader.addEventListener(Event.COMPLETE, this.loadGame);
 			loader.load(new URLRequest("game.json"));
@@ -62,6 +73,18 @@ package speculum.loader
 			}
 
 			var loader:Loader = new Loader();
+			try
+			{
+				// Install before load() so errors thrown while the game SWF
+				// initialises its first frame are captured as well.
+				loader.contentLoaderInfo.uncaughtErrorEvents.addEventListener(
+					UncaughtErrorEvent.UNCAUGHT_ERROR, this.onUncaughtError
+				);
+			}
+			catch (error:Error)
+			{
+				trace("[gamepad] could not install game error handler: " + error.message);
+			}
 			loader.contentLoaderInfo.addEventListener(Event.COMPLETE, this.onLoadComplete);
 			loader.load(new URLRequest(this.config.gamefile), new LoaderContext(false, ApplicationDomain.currentDomain));
 		}
@@ -83,6 +106,45 @@ package speculum.loader
 			this.addChild(this.game as DisplayObject);
 			trace("ok");
 			this.startGamepad();
+		}
+
+		/**
+		 * Capture uncaught errors from either the game SWF or this loader.
+		 * We forward them to the diagnostic panel/file instead of letting the
+		 * debugger print the same stack every frame, and keep the game loop alive.
+		 */
+		private function onUncaughtError(event:UncaughtErrorEvent):void
+		{
+			try
+			{
+				event.preventDefault();
+			}
+			catch (ignore:Error)
+			{
+			}
+			var message:String = "";
+			var stack:String = "";
+			if (event.error is Error)
+			{
+				var error:Error = event.error as Error;
+				message = error.message;
+				stack = error.getStackTrace();
+			}
+			else
+			{
+				message = String(event.error);
+			}
+			trace("[gamepad] UNCAUGHT " + message + "\n" + stack);
+			if (this.gamepad != null)
+			{
+				try
+				{
+					this.gamepad.recordError(message, stack);
+				}
+				catch (ignore2:Error)
+				{
+				}
+			}
 		}
 
 		/**

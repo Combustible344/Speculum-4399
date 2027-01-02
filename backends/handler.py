@@ -148,6 +148,35 @@ def save_list(self, query):
     self.wfile.write(json.dumps(saves).encode())
 
 
+@handle("post", "api.speculum.fake", r"/__gamepad_log")
+def gamepad_log(self, data):
+    """Persist diagnostic lines posted by the injected GamepadBridge."""
+    try:
+        if isinstance(data, (bytes, bytearray)):
+            text = bytes(data).decode("utf-8", "replace")
+        else:
+            text = str(data)
+        if not text.endswith("\n"):
+            text += "\n"
+        log_path = (Path("out") / "gamepad-debug.log").resolve()
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(text)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except OSError:
+            pass
+    except Exception as exc:
+        logging.error("Failed to write gamepad log: %s", exc)
+        try:
+            self.send_response(500)
+            self.end_headers()
+        except OSError:
+            pass
+
+
 class SpeculumHandler(BaseHTTPRequestHandler):
     def __init__(self, base_url, no_cache, inject_nested, *args, **kwargs):
         self.base_url = base_url

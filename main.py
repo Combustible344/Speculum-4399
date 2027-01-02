@@ -112,7 +112,7 @@ def init(args):
     logging.info("Done")
 
 
-def write_gamepad_config(out: Path) -> None:
+def write_gamepad_config(out: Path, log_url: str = "", log_file: str = "") -> None:
     """Write ``out/gamepad.json`` for the injected pad layer.
 
     ``core/gamepad.json`` is the editable template. The gamepad is read
@@ -131,6 +131,9 @@ def write_gamepad_config(out: Path) -> None:
             config = {}
     else:
         logging.warning("core/gamepad.json not found, using built-in defaults")
+    if log_url:
+        config["logUrl"] = log_url
+        config["logFile"] = log_file
     (out / "gamepad.json").write_text(
         json.dumps(config, ensure_ascii=False, indent=4), encoding="utf-8"
     )
@@ -154,8 +157,6 @@ def run(args):
     baseurl = config["baseurl"]
     logging.info(f"Proxy to {baseurl}")
 
-    write_gamepad_config(out)
-
     with SpeculumServer(
         ("localhost", int(os.environ["BACKEND_PORT"])),
         SpeculumHandler,
@@ -166,6 +167,11 @@ def run(args):
         port = server.server_port
         config["server"] = f"http://localhost:{port}/+"
         game_config.write_text(json.dumps(config, ensure_ascii=False, indent=4))
+        write_gamepad_config(
+            out,
+            f"http://localhost:{port}/+http://api.speculum.fake/__gamepad_log",
+            str((out / "gamepad-debug.log").resolve()),
+        )
         logging.info(f"Server started at http://localhost:{port}")
 
         def run_flash_player():

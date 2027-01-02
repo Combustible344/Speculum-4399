@@ -10,7 +10,7 @@
     "host": "127.0.0.1",
     "port": 0,
     "pollIntervalMs": 8,
-    "diag": false,
+    "diag": true,
     "diagKeys": false,
     "diagMinimized": false,
     "minKeyHoldMs": 50,

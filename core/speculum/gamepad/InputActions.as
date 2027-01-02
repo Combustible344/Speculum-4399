@@ -41,6 +41,11 @@ package speculum.gamepad
         private var _held:Object = {};
         /** Set by the caller to emit a trace on every key state change. */
         public var traceKeys:Boolean = false;
+        /**
+         * Optional observer called as (kind, keyCode, action) for every logical
+         * press/release. GamepadBridge uses it for the diagnostic log file.
+         */
+        public var onKeyChange:Function = null;
 
         public function InputActions(config:GamepadConfig)
         {
@@ -116,6 +121,10 @@ package speculum.gamepad
                         trace("[gamepad] press " + EKey.describe(code) + " (" + code + ") for " + action);
                     }
                     sink.acquire(code, repeat);
+                    if (onKeyChange != null)
+                    {
+                        onKeyChange("down", code, action);
+                    }
                 }
             }
         }
@@ -138,6 +147,10 @@ package speculum.gamepad
                         trace("[gamepad] release " + EKey.describe(code) + " (" + code + ") for " + action);
                     }
                     sink.relinquish(code);
+                    if (onKeyChange != null)
+                    {
+                        onKeyChange("up", code, action);
+                    }
                 }
             }
         }
