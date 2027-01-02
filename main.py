@@ -1,6 +1,5 @@
 from speculum.swfutil import SWFUtil
 from speculum.resolve_swf_url import resolve_swf_url
-from speculum.bridge_server import GamepadBridge
 from backends.server import SpeculumServer
 from backends.handler import SpeculumHandler
 
@@ -113,11 +112,12 @@ def init(args):
     logging.info("Done")
 
 
-def write_gamepad_config(out: Path, port: int) -> None:
+def write_gamepad_config(out: Path) -> None:
     """Write ``out/gamepad.json`` for the injected pad layer.
 
-    ``core/gamepad.json`` is the editable template. Only the live port is
-    injected here so hand-written remaps survive a re-run.
+    ``core/gamepad.json`` is the editable template. The gamepad is read
+    directly in ActionScript through flash.ui.GameInput, so no Python bridge
+    or port has to be published.
     """
     # Resolve relative to main.py so both the source workspace and a packed
     # runtime (where main.py lives in injection/) find their own template.
@@ -131,26 +131,10 @@ def write_gamepad_config(out: Path, port: int) -> None:
             config = {}
     else:
         logging.warning("core/gamepad.json not found, using built-in defaults")
-    config["port"] = port
-    config["host"] = config.get("host", "127.0.0.1")
     (out / "gamepad.json").write_text(
         json.dumps(config, ensure_ascii=False, indent=4), encoding="utf-8"
     )
-    logging.info(f"Gamepad mapping written to {out / 'gamepad.json'} (port {port})")
-
-
-def start_gamepad_bridge(out: Path) -> GamepadBridge:
-    """Start the XInput bridge and publish its port before the SWF loads."""
-    requested = int(os.environ.get("GAMEPAD_PORT", "0") or 0)
-    gamepad = GamepadBridge(port_file=out / "gamepad.port")
-    try:
-        gamepad.bind(requested)
-    except OSError as exc:
-        logging.warning(f"Gamepad port {requested} unavailable ({exc}); using any port")
-        gamepad.bind(0)
-    gamepad.start()
-    write_gamepad_config(out, gamepad.port)
-    return gamepad
+    logging.info(f"Gamepad mapping written to {out / 'gamepad.json'}")
 
 
 def run(args):
@@ -170,7 +154,7 @@ def run(args):
     baseurl = config["baseurl"]
     logging.info(f"Proxy to {baseurl}")
 
-    gamepad = start_gamepad_bridge(out)
+    write_gamepad_config(out)
 
     with SpeculumServer(
         ("localhost", int(os.environ["BACKEND_PORT"])),
@@ -191,10 +175,7 @@ def run(args):
                 server.shutdown()
 
         Thread(target=run_flash_player).start()
-        try:
-            server.serve_forever()
-        finally:
-            gamepad.stop()
+        server.serve_forever()
 
 
 def pack(args):

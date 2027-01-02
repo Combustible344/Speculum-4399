@@ -222,9 +222,10 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 
 ## 原生手柄支持（动态注入）
 
-`main.py run` 启动游戏时会在本机回环地址启动一个 XInput 桥（`speculum/bridge_server.py`），
-注入到 `Main.swf` 的 `speculum.gamepad.GamepadBridge` 通过本地 socket 接收手柄状态，
-并在共享舞台上合成 `KeyboardEvent`。游戏按 KeyboardEvent 或轮询键盘状态都能工作，不依赖 Steam 映射。
+注入到 `Main.swf` 的 `speculum.gamepad.GamepadBridge` 直接使用 Flash Player 32 自带的
+`flash.ui.GameInput` 读取 XInput 手柄（`AXIS_0..3`、`BUTTON_4..19`），无需 Python 进程、端口握手或本地 socket。
+它每 8ms 轮询一次，并在共享舞台上合成 `KeyboardEvent`。游戏按 KeyboardEvent 或轮询键盘状态都能工作，
+不依赖 Steam 映射。`KeyInjector` 会为短按保留至少 `minKeyHoldMs`（默认 50ms），避免快速点按落在 30fps 游戏帧之间。
 
 注入层本身是通用的键盘事件适配器，不直接依赖具体游戏。游戏自己的改键表通过独立的
 `IKeyProvider` 适配器接入：`gamepad.json` 中配置 `"gameKeyProvider": "nitrome"` 时，
@@ -243,6 +244,9 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 改键可以直接在游戏内完成；也可以编辑 `core/gamepad.json`（或运行目录的 `core/gamepad.json`）：
 普通动作使用 `key`，同一动作需要同时按多个键时使用 `keys` 数组。手柄层与适配器编译进了 `Main.swf`，
 旧存档包需要重新打包才会包含它。
+
+诊断覆盖层默认关闭（`"diag": false`）。设为 `true` 后左上角显示原生 `GameInput` 设备状态；点击可折叠成一行状态，
+展开后显示轮询频率、已注入按键数、当前按钮/摇杆值、当前按住的键和实际映射。`diagMinimized: true` 可让它启动时即折叠。
 
 ## 资源按需拉取
 

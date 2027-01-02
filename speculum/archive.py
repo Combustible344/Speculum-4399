@@ -48,8 +48,6 @@ INJECTION_FILES = [
     "LICENSE",
     "speculum/resolve_swf_url.py",
     "speculum/swfutil.py",
-    "speculum/bridge_server.py",
-    "speculum/xinput.py",
     "backends/annotation.py",
     "backends/handler.py",
     "backends/server.py",

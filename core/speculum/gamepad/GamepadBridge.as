@@ -3,271 +3,270 @@ package speculum.gamepad
     import flash.display.Sprite;
     import flash.display.Stage;
     import flash.events.Event;
-    import flash.events.IOErrorEvent;
+    import flash.events.GameInputEvent;
     import flash.events.MouseEvent;
-    import flash.events.ProgressEvent;
-    import flash.events.SecurityErrorEvent;
     import flash.events.TimerEvent;
-    import flash.net.Socket;
     import flash.net.URLLoader;
     import flash.net.URLRequest;
     import flash.text.TextField;
     import flash.text.TextFormat;
-    import flash.utils.ByteArray;
+    import flash.ui.GameInput;
+    import flash.ui.GameInputControl;
+    import flash.ui.GameInputDevice;
     import flash.utils.Timer;
     import flash.utils.getTimer;
 
     /**
-     * Injected entry point: reads out/gamepad.json, connects to the local
-     * XInput bridge and translates controller state into synthetic keyboard
-     * events on the game stage.
+     * Native ActionScript gamepad layer.
      *
-     * This class is instantiated from
-     * speculum.interceptor.SpeculumInterceptorMain, which FFDec's `inject`
-     * step grafts into the game SWF *before* its own frame 1 script runs. That
-     * matters for two reasons:
+     * Flash Player 32 exposes XInput controllers directly through
+     * flash.ui.GameInput.  That removes the old Python -> TCP -> Flash socket
+     * hop entirely: the injected Main.swf polls GameInput itself at ~120 Hz and
+     * turns held buttons/sticks into synthetic KeyboardEvents on the shared
+     * stage.  The injected game SWF reads those through its own keyboard
+     * handlers (com.nitrome.game.Key on Double Edged).
      *
-     *   - our EnterFrame listener is registered first, so it runs before the
-     *     game's per-frame update and the synthetic keys land in the same frame
-     *     they were produced;
-     *   - KeyInjector dispatches KeyboardEvent.KEY_DOWN with priority -1000,
-     *     so the game's own stage listener sees it before anything else.
-     *
-     * The game's KeyBoardControl listens on the stage (my/KeyBoardControl.as),
-     * and BaseHero.__keyBoardDown only reads `keyCode`, so an event with a
-     * forged key code is indistinguishable from a real key press as far as the
-     * game is concerned.
-     *
-     * Extends Sprite purely to inherit addEventListener/removeEventListener and
-     * `root`; it is deliberately never added to the display list, so it cannot
-     * disturb the game's own child indices - the stage keeps dispatching
-     * Event.ENTER_FRAME to non-displayed listeners.
+     * Control ids for an XInput pad (verified on Flash Player 32, 0.4.0):
+     *   AXIS_0/1 left stick, AXIS_2/3 right stick
+     *   BUTTON_4..7 A/B/X/Y, 8/9 LB/RB, 10/11 LT/RT
+     *   12 Back, 13 Start, 14 L3, 15 R3
+     *   16 D-pad up, 17 down, 18 left, 19 right
      */
     public class GamepadBridge extends Sprite
     {
-        public static const VERSION:String = "0.1.0";
+        public static const VERSION:String = "0.2.0-native";
 
         private var config:GamepadConfig;
-        private var input:GamepadInput = new GamepadInput();
         private var injector:KeyInjector;
         private var actions:InputActions;
         private var keyProvider:IKeyProvider = null;
         private var keyProviderConfig:String = "";
 
-        private var socket:Socket;
-        private var pollTimer:Timer;
-        private var connecting:Boolean = false;
-        private var connected:Boolean = false;
-        private var lastError:String = "";
-        private var bytesReceived:int = 0;
-        private var status:String = "init";
+        private var stageNow:Stage = null;
+        private var gameInput:GameInput = null;
+        private var device:GameInputDevice = null;
+        private var controls:Object = {};
 
-        private var diag:TextField;
-        private var diagHost:Sprite;
-        private var lastDiagUpdate:Number = 0;
-        /** Set by attach(); stops the async gamepad.json load from overriding it. */
-        private var _attachedExplicitly:Boolean = false;
-        private var _transitions:Array = [];
-        private var _retryTimer:Timer = null;
-        private var _retries:int = 0;
-        private var _pollingPortFile:Boolean = false;
-        private var _portPollTicks:int = 0;
-        private var _heartbeatTicks:int = 0;
+        private var tickTimer:Timer = null;
+        private var status:String = "starting";
         private var _frameCount:int = 0;
-        private var _dataEvents:int = 0;
-        private var _parseAttempts:int = 0;
-        private var _tickTimer:Timer = null;
-        private var _stageRef:Stage = null;
+        private var _injectedAtStart:int = 0;
+
+        private var diag:TextField = null;
+        private var diagHost:Sprite = null;
         private var diagMinimized:Boolean = false;
+        private var lastDiagUpdate:Number = 0;
         private var _fps:Number = 0;
         private var _lastFpsAt:Number = 0;
         private var _lastFpsFrames:int = 0;
 
-        /** Fast timer fallback; socket data events drive input immediately. */
-        private static const TICK_INTERVAL_MS:Number = 16;
-
-        /** ~2 s at 24 fps: fast enough to feel immediate, rare enough to be free. */
-        private static const PORT_POLL_EVERY_N_FRAMES:int = 48;
-
-        /**
-         * The bridge is started before `main.py run` has necessarily published the
-         * port, so connecting takes a few attempts. 10 x 2 s comfortably covers the
-         * gap without retrying forever if no bridge is coming.
-         */
-        private static const MAX_RETRIES:int = 10;
-        private static const RETRY_INTERVAL_MS:Number = 2000;
-
         public function GamepadBridge()
         {
-            input = new GamepadInput();
-
-            // Axis and button bits are ignored until a real frame arrives, so
-            // loading the config asynchronously is safe.
             config = new GamepadConfig();
             actions = new InputActions(config);
+            initGameInput();
             loadConfig();
         }
 
-        /**
-         * Start the bridge on a stage the caller already owns, and mount this
-         * object so it receives Event.ENTER_FRAME.
-         *
-         * WHY THIS IS THE ENTRY POINT: the gamepad layer used to rely on FFDec's
-         * `inject` step constructing it inside the game SWF. It never did, and
-         * could not: the injector only recognises three hardcoded class names
-         * (SpeculumInterceptorLoader, SpeculumInterceptorURLLoader,
-         * SpeculumInterceptorExternalInterface - visible in
-         * me.constfold.speculum.Main$Companion.inject) and substitutes them for
-         * the game's own `new Loader()` / `new URLLoader()` / ExternalInterface
-         * calls. Any other injected class is present in the ABC blocks but is
-         * never instantiated, which looks exactly like "the pad does nothing".
-         *
-         * Main.swf is fully under our control and provably runs, so its
-         * SpeculumLoader now owns startup. The game's stage is passed in, and
-         * dispatching synthetic KeyboardEvents on it works because the game SWF
-         * is loaded into ApplicationDomain.currentDomain - the same domain, so
-         * stage and KeyboardEvent types are shared.
-         */
-        public function attach(stageNow:Stage, port:int = -1, host:String = null):void
+        // -- lifecycle ------------------------------------------------------
+
+        private function initGameInput():void
         {
-            disposing();
-            // Production attach(stage) must still accept the asynchronous
-            // gamepad.json config (including the game-key provider). Only an
-            // explicitly supplied port/host (used by test harnesses) locks it.
-            _attachedExplicitly = port >= 0 || host != null;
-            config.enabled = true;
-            config.host = host == null ? config.host : host;
-            if (port >= 0)
+            if (!GameInput.isSupported)
             {
-                config.port = port;
+                status = "GameInput not supported";
+                trace("[gamepad] GameInput.isSupported=false");
+                return;
             }
-            onStage(stageNow);
-            trace("[gamepad] attach(): stage=" + stageNow
-                  + " stageChildren=" + stageNow.numChildren
-                  + " injector=" + (injector != null)
-                  + " diag=" + config.diag
-                  + " port=" + config.port
-                  + " enabled=" + config.enabled);
-            try
-            {
-                stageNow.addChild(this);
-            }
-            catch (error:Error)
-            {
-                trace("[gamepad] attach(): addChild failed: " + error.message);
-            }
+            gameInput = new GameInput();
+            gameInput.addEventListener(GameInputEvent.DEVICE_ADDED, onDeviceAdded);
+            gameInput.addEventListener(GameInputEvent.DEVICE_REMOVED, onDeviceRemoved);
+            trace("[gamepad] native GameInput available, devices=" + GameInput.numDevices);
         }
 
-        private function onStage(stageNow:Stage):void
+        /**
+         * Called by SpeculumLoader once the game SWF is on stage.
+         * Starts the poll timer; the game's KeyboardEvent listeners are already
+         * registered by this point (or will be during their first frame).
+         */
+        public function attach(stageRef:Stage, port:int = -1, host:String = null):void
         {
-            _stageRef = stageNow;
-            injector = new KeyInjector(stageNow);
+            disposing();
+            stageNow = stageRef;
+            injector = new KeyInjector(stageRef);
             applyConfig();
+            scanDevices();
+            tickTimer = new Timer(config.pollIntervalMs > 0 ? config.pollIntervalMs : 8);
+            tickTimer.addEventListener(TimerEvent.TIMER, onTick);
+            tickTimer.start();
+            trace("[gamepad] native attach(): stage=" + stageRef
+                + " timer=" + tickTimer.delay + "ms status=" + status);
+        }
 
-            // Driven by a Timer, NOT Event.ENTER_FRAME.
-            //
-            // Main.swf is a single-frame movie, and its timeline does not advance
-            // the way a multiframe one does: an ENTER_FRAME listener registered on
-            // the stage is accepted but never dispatched, which is silent and made
-            // "connected but no keys ever pressed" look like a socket problem. A
-            // Timer fires regardless of timeline state, and at the game's own 24
-            // fps it is equivalent for reading input.
-            _tickTimer = new Timer(TICK_INTERVAL_MS);
-            _tickTimer.addEventListener(TimerEvent.TIMER, onTick);
-            _tickTimer.start();
-
-            trace("[gamepad] onStage(): timer started at " + TICK_INTERVAL_MS + "ms, diag="
-                  + config.diag + " port=" + config.port);
-
-            if (config.enabled && config.port > 0)
+        private function disposing():void
+        {
+            destroyDiag();
+            stageNow = null;
+            if (tickTimer != null)
             {
-                connect();
+                tickTimer.stop();
+                tickTimer.removeEventListener(TimerEvent.TIMER, onTick);
+                tickTimer = null;
             }
-            else if (config.port <= 0)
+            if (injector != null)
             {
-                status = "waiting for port";
+                injector.releaseAll();
             }
         }
 
         private function onTick(event:TimerEvent):void
         {
             _frameCount++;
-            // Unconditional on the first few ticks and then periodic: if neither
-            // appears, the runtime is not delivering Timer callbacks at all, which
-            // is a completely different problem from "no pad input".
-            if (_frameCount <= 3 || _frameCount % 60 == 0)
+            if (injector == null)
             {
-                trace("[gamepad] tick=" + _frameCount + " injector=" + (injector != null)
-                      + " status=" + status + " buttons=" + input.buttonHex());
+                return;
             }
-            onFrame(null);
-        }
-
-        /**
-         * Start the bridge with no stage discovery and no gamepad.json, letting a
-         * test dictate both. Used by core/speculum/test/PadProbeMain.as, which
-         * drives this class with scripted frames from a fake bridge so the pad ->
-         * key mapping and the press/release ordering can be checked without a
-         * controller and without launching the game. Production code calls
-         * attach(stage) instead.
-         */
-        public function attachForTest(stageNow:Stage, port:int, host:String = "127.0.0.1", diag:Boolean = false):void
-        {
-            disposing();
-            _attachedExplicitly = true;
-            config.enabled = true;
-            config.port = port;
-            config.host = host;
-            config.diag = diag;
-            onStage(stageNow);
-        }
-
-        /**
-         * Exposed for the same test seam: the probe reports its findings back
-         * over the bridge socket instead of opening a second connection, since
-         * a projector opening one outbound socket at the end of its life proved
-         * unreliable.
-         */
-        public function get bridgeSocket():Socket
-        {
-            return socket;
-        }
-
-        /** Most recent raw pad button mask, for test telemetry. */
-        public function get lastButtonMask():int
-        {
-            return input == null ? -1 : input.buttons;
-        }
-
-        /**
-         * Connection state transitions, for test telemetry.
-         *
-         * A reconnect calls releaseAll(), which the player experiences as the
-         * character suddenly letting go of everything mid-combo, so it is worth
-         * being able to see when and why it happened.
-         */
-        public function get transitionLog():Array
-        {
-            return _transitions;
-        }
-
-        private function logTransition(event:String):void
-        {
-            if (_transitions.length < 64)
+            if (device == null)
             {
-                _transitions.push(getTimer() + "ms " + event
-                                  + " frames=" + (input == null ? 0 : input.frameCount));
+                if (!scanDevices())
+                {
+                    injector.releaseAll();
+                    if (config.diag) updateDiag();
+                    return;
+                }
+            }
+            if (!device.enabled)
+            {
+                try { device.enabled = true; } catch (error:Error) { }
+            }
+            pumpKeys();
+            if (config.diag)
+            {
+                updateDiag();
             }
         }
 
-        /**
-         * Push config-dependent settings into the collaborators.
-         *
-         * Must be called both when the stage appears and whenever a new config
-         * object is installed: `config = GamepadConfig.parse(...)` REPLACES the
-         * object, so InputActions would otherwise keep reading a stale key table,
-         * and the repeat timings from gamepad.json would never take effect.
-         */
+        // -- GameInput ------------------------------------------------------
+
+        private function scanDevices():Boolean
+        {
+            if (!GameInput.isSupported || GameInput.numDevices <= 0)
+            {
+                status = "waiting for controller";
+                return false;
+            }
+            for (var i:int = 0; i < GameInput.numDevices; i++)
+            {
+                var candidate:GameInputDevice = GameInput.getDeviceAt(i);
+                if (candidate != null)
+                {
+                    selectDevice(candidate);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private function selectDevice(candidate:GameInputDevice):void
+        {
+            if (device == candidate && candidate.enabled)
+            {
+                return;
+            }
+            device = candidate;
+            if (!device.enabled)
+            {
+                try { device.enabled = true; } catch (error:Error) { }
+            }
+            controls = {};
+            for (var i:int = 0; i < device.numControls; i++)
+            {
+                var control:GameInputControl = device.getControlAt(i);
+                if (control != null)
+                {
+                    controls[control.id] = control;
+                }
+            }
+            status = "ready: " + device.name;
+            trace("[gamepad] native device selected: " + device.name
+                + " id=" + device.id + " controls=" + device.numControls);
+        }
+
+        private function onDeviceAdded(event:GameInputEvent):void
+        {
+            trace("[gamepad] DEVICE_ADDED " + event.device);
+            if (device == null)
+            {
+                selectDevice(event.device as GameInputDevice);
+            }
+        }
+
+        private function onDeviceRemoved(event:GameInputEvent):void
+        {
+            trace("[gamepad] DEVICE_REMOVED " + event.device);
+            if (event.device == device)
+            {
+                device = null;
+                controls = {};
+                status = "controller removed";
+                if (injector != null) injector.releaseAll();
+                scanDevices();
+            }
+        }
+
+        private function button(id:String):Boolean
+        {
+            var control:GameInputControl = controls[id] as GameInputControl;
+            return control != null && control.value > 0.5;
+        }
+
+        private function axis(id:String):Number
+        {
+            var control:GameInputControl = controls[id] as GameInputControl;
+            return control == null ? 0 : Number(control.value);
+        }
+
+        // -- config ---------------------------------------------------------
+
+        private function loadConfig():void
+        {
+            var loader:URLLoader = new URLLoader();
+            loader.addEventListener(Event.COMPLETE, onConfigLoaded);
+            loader.addEventListener(flash.events.IOErrorEvent.IO_ERROR, onConfigFailed);
+            loader.addEventListener(flash.events.SecurityErrorEvent.SECURITY_ERROR, onConfigFailed);
+            try
+            {
+                loader.load(new URLRequest("gamepad.json?t=" + getTimer()));
+            }
+            catch (error:Error)
+            {
+                onConfigFailed(null);
+            }
+        }
+
+        private function onConfigLoaded(event:Event):void
+        {
+            try
+            {
+                config = GamepadConfig.parse(JSON.parse(event.target.data));
+            }
+            catch (error:Error)
+            {
+                trace("[gamepad] gamepad.json parse failed: " + error.message);
+                return;
+            }
+            trace("[gamepad] gamepad.json loaded: diag=" + config.diag
+                + " diagKeys=" + config.diagKeys
+                + " provider=" + config.gameKeyProvider
+                + " poll=" + config.pollIntervalMs + "ms");
+            applyConfig();
+        }
+
+        private function onConfigFailed(event:Event):void
+        {
+            trace("[gamepad] gamepad.json unavailable; using built-in fallback mapping");
+        }
+
         private function applyConfig():void
         {
             if (actions == null)
@@ -283,41 +282,25 @@ package speculum.gamepad
                 injector.setRepeat(config.repeatInitialDelayMs, config.repeatIntervalMs);
                 injector.setMinHold(config.minKeyHoldMs);
             }
-            if (actions != null)
+            actions.traceKeys = config.diagKeys || config.diag;
+            configureKeyProvider();
+            if (config.diag)
             {
-                // Tie key tracing to diagKeys OR diag: gamepad.json may not be
-                // reachable at all (the game SWF's loader interceptor rewrites
-                // relative URLs through the 4399 proxy), in which case the built-in
-                // defaults are used and diagKeys is false. Without keys traceable in
-                // that case, "no input" and "no visibility" look identical.
-                actions.traceKeys = config.diagKeys || config.diag;
-                configureKeyProvider();
-                if (config.diag)
+                if (diagHost == null && stageNow != null)
                 {
-                    if (diagHost == null && _stageRef != null)
-                    {
-                        buildDiag(_stageRef);
-                    }
+                    buildDiag(stageNow);
                 }
-                else if (diagHost != null)
-                {
-                    destroyDiag();
-                }
-                trace("[gamepad] config applied: diagKeys=" + config.diagKeys
-                      + " traceKeys=" + actions.traceKeys
-                      + " diag=" + config.diag
-                      + " port=" + config.port
-                      + " keyProvider=" + config.gameKeyProvider
-                      + " delay=" + config.repeatInitialDelayMs
-                      + " interval=" + config.repeatIntervalMs);
             }
+            else if (diagHost != null)
+            {
+                destroyDiag();
+            }
+            trace("[gamepad] config applied: diag=" + config.diag
+                + " traceKeys=" + actions.traceKeys
+                + " provider=" + config.gameKeyProvider
+                + " minHold=" + config.minKeyHoldMs + "ms");
         }
 
-        /**
-         * Select the optional game-key adapter without coupling the bridge to
-         * a particular game. New engines can add a provider class with the
-         * same IKeyProvider contract.
-         */
         private function configureKeyProvider():void
         {
             var providerName:String = config.gameKeyProvider == null
@@ -339,514 +322,9 @@ package speculum.gamepad
             }
         }
 
-        private function resolveStage():Stage
-        {
-            try
-            {
-                var rootRef:* = root;
-                if (rootRef != null && rootRef.stage != null)
-                {
-                    return rootRef.stage as Stage;
-                }
-            }
-            catch (error:Error)
-            {
-                // root is not reachable yet during early frame 1
-            }
-            return null;
-        }
+        // -- input translation ---------------------------------------------
 
-        // -- config ---------------------------------------------------------
-
-        private function describeMappingCount():int
-        {
-            var count:int = 0;
-            for (var action:String in config.keys)
-            {
-                count++;
-            }
-            return count;
-        }
-
-        private function loadConfig():void
-        {
-            if (_attachedExplicitly)
-            {
-                return;
-            }
-            // URLRequest + local URLLoader, matching what
-            // speculum.interceptor.SpeculumInterceptorURLLoader does with
-            // game.json, and for the same reason: the game SWF's loader class is
-            // replaced by that interceptor, so anything the GAME loads gets its
-            // relative URL rewritten to the local proxy. That proxy serves the 4399
-            // CDN, not our out/ directory, so a request routed through it 404s.
-            // Going through URLRequest here keeps gamepad.json on the filesystem
-            // path next to Main.swf.
-            var request:URLRequest = new URLRequest("gamepad.json");
-            var loader:URLLoader = new URLLoader();
-            loader.addEventListener(Event.COMPLETE, onConfigLoaded);
-            loader.addEventListener(IOErrorEvent.IO_ERROR, onConfigFailed);
-            loader.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onConfigFailed);
-            try
-            {
-                loader.load(request);
-            }
-            catch (error:Error)
-            {
-                onConfigFailed(null);
-            }
-        }
-
-        /**
-         * Read the live port the bridge published.
-         *
-         * Cheap on purpose so it can be called every frame: the document is
-         * minted once and reused, which avoids the allocation churn (and the
-         * abandoned loaders) of reusing loadConfig() as a poll.
-         */
-        private function pollPortFile():void
-        {
-            if (_pollingPortFile)
-            {
-                return;
-            }
-            _pollingPortFile = true;
-            var loader:URLLoader = new URLLoader();
-            loader.addEventListener(Event.COMPLETE, onPortFileLoaded);
-            loader.addEventListener(IOErrorEvent.IO_ERROR, onPortFileFailed);
-            loader.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onPortFileFailed);
-            try
-            {
-                loader.load(new URLRequest(config.portFile + "?t=" + getTimer()));
-            }
-            catch (error:Error)
-            {
-                _pollingPortFile = false;
-            }
-        }
-
-        private function onPortFileLoaded(event:Event):void
-        {
-            _pollingPortFile = false;
-            var published:int = int(String(event.target.data).replace(/\s+/g, ""));
-            if (published <= 0 || published == config.port)
-            {
-                return;
-            }
-            logTransition("port file says " + published + " (had " + config.port + ")");
-            config.port = published;
-            if (!connected && !connecting)
-            {
-                connect();
-            }
-        }
-
-        private function onPortFileFailed(event:Event):void
-        {
-            _pollingPortFile = false;
-        }
-
-        private function onConfigLoaded(event:Event):void
-        {
-            trace("[gamepad] gamepad.json COMPLETE (" + String(event.target.data).length + " chars)");
-            if (_attachedExplicitly)
-            {
-                // attach() owns the configuration; a late gamepad.json load must
-                // not reconnect us to the wrong port mid-test.
-                return;
-            }
-            try
-            {
-                config = GamepadConfig.parse(JSON.parse(event.target.data));
-            }
-            catch (error:Error)
-            {
-                trace("[gamepad] gamepad.json is not valid JSON: " + error.message);
-                return;
-            }
-            trace("[gamepad] gamepad.json loaded: port=" + config.port
-                  + " diag=" + config.diag + " diagKeys=" + config.diagKeys
-                  + " mappingEntries=" + describeMappingCount());
-            applyConfig();
-            if (injector != null)
-            {
-                if (config.enabled && config.port > 0 && !connected && !connecting)
-                {
-                    connect();
-                }
-            }
-        }
-
-        private function onConfigFailed(event:Event):void
-        {
-            // No gamepad.json reachable: fall back to the built-in 造梦西游 3
-            // defaults already present in config.keys, and rely on the port file
-            // for the port. Worth tracing, because a silent failure here means the
-            // user's remap is ignored with no visible symptom beyond "my keys do
-            // nothing".
-            trace("[gamepad] gamepad.json unavailable; using built-in defaults");
-        }
-        // -- socket ---------------------------------------------------------
-
-        private function connect():void
-        {
-            disposing();
-            connecting = true;
-            connected = false;
-            lastError = "";
-            status = "connecting " + config.host + ":" + config.port;
-            logTransition("connect() " + config.host + ":" + config.port);
-
-            socket = new Socket();
-            socket.addEventListener(Event.CONNECT, onConnect);
-            socket.addEventListener(ProgressEvent.SOCKET_DATA, onSocketData);
-            socket.addEventListener(Event.CLOSE, onClose);
-            socket.addEventListener(IOErrorEvent.IO_ERROR, onSocketError);
-            socket.addEventListener(SecurityErrorEvent.SECURITY_ERROR, onSecurityError);
-            try
-            {
-                socket.connect(config.host, config.port);
-            }
-            catch (error:Error)
-            {
-                onSocketError(null);
-            }
-        }
-
-        /**
-         * Retry a failed connection, re-reading gamepad.json each time.
-         *
-         * This is a race, not paranoia: Main.swf starts the bridge as soon as the
-         * game is loaded, while `main.py run` may still be writing the port into
-         * gamepad.json. A single attempt would silently latch onto a stale port
-         * and the pad would simply never work.
-         */
-        private function scheduleReconnect():void
-        {
-            if (_attachedExplicitly)
-            {
-                // A test dictated the port; retrying is the test's business.
-                return;
-            }
-            if (_retries >= MAX_RETRIES)
-            {
-                status = "gave up after " + _retries + " attempts";
-                return;
-            }
-            _retries++;
-            if (_retryTimer != null)
-            {
-                _retryTimer.stop();
-            }
-            _retryTimer = new Timer(RETRY_INTERVAL_MS, 1);
-            _retryTimer.addEventListener("timer", onRetryTick);
-            _retryTimer.start();
-        }
-
-        private function onRetryTick(event:Event):void
-        {
-            if (connected || connecting)
-            {
-                return;
-            }
-            // Pick up a freshly published port before trying again.
-            pollPortFile();
-            loadConfig();
-        }
-
-        private function disposing():void
-        {
-            destroyDiag();
-            _stageRef = null;
-            if (pollTimer != null)
-            {
-                pollTimer.stop();
-                pollTimer = null;
-            }
-            if (_tickTimer != null)
-            {
-                _tickTimer.stop();
-                _tickTimer.removeEventListener(TimerEvent.TIMER, onTick);
-                _tickTimer = null;
-            }
-            if (socket != null)
-            {
-                try
-                {
-                    socket.close();
-                }
-                catch (error:Error)
-                {
-                }
-                socket = null;
-            }
-        }
-
-        private function onConnect(event:Event):void
-        {
-            connecting = false;
-            connected = true;
-            _retries = 0;
-            status = "connected";
-            logTransition("CONNECTED");
-            trace("[gamepad] connected to the bridge on port " + config.port);
-            // Data that arrived while the connection was being established does
-            // NOT raise a SOCKET_DATA event, and the poll timer can be throttled
-            // to a crawl in a background window. Reading once here is what gets
-            // input flowing immediately instead of waiting for the next packet.
-            pollSocket();
-            pumpKeys();
-            // Belt and braces: this timer can be throttled to a crawl in a
-            // background window, which is why onSocketData also pumps. Keeping
-            // both means input still flows if either mechanism stalls.
-            pollTimer = new Timer(config.pollIntervalMs > 0 ? config.pollIntervalMs : 8);
-            pollTimer.addEventListener("timer", onPoll);
-            pollTimer.start();
-        }
-
-        private function onPoll(event:Event):void
-        {
-            pollSocket();
-            pumpKeys();
-        }
-
-        /** Drain the socket into the frame parser. Safe to call when idle. */
-        /**
-         * First few bytes of a chunk as hex, for diagnosing a parser that sees
-         * bytes but recognises no frames.
-         */
-        private function byteHex(chunk:ByteArray):String
-        {
-            var out:String = "";
-            var count:int = Math.min(4, chunk.length);
-            for (var i:int = 0; i < count; i++)
-            {
-                var v:int = chunk[i] & 0xFF;
-                var hex:String = v.toString(16).toUpperCase();
-                if (hex.length < 2)
-                {
-                    hex = "0" + hex;
-                }
-                out += hex;
-            }
-            return out;
-        }
-
-        private function pollSocket():void
-        {
-            if (socket == null)
-            {
-                return;
-            }
-            try
-            {
-                var available:int = socket.bytesAvailable;
-                if (available <= 0)
-                {
-                    return;
-                }
-                var chunk:ByteArray = new ByteArray();
-                socket.readBytes(chunk, 0, available);
-                bytesReceived += available;
-                var before:int = input.frameCount;
-                // Process EVERY frame in this chunk, not only the last state.
-                // TCP/Flash can coalesce several 14-byte frames into one read;
-                // a quick A tap whose down+up arrived together used to vanish
-                // before pumpKeys() ever saw the pressed state.
-                input.feed(chunk, function():void { pumpKeys(); });
-                if (config.diag)
-                {
-                    // A silent parse failure is the single most confusing state:
-                    // bytes arrive, nothing happens, and no layer reports why.
-                    _parseAttempts++;
-                    if (_parseAttempts <= 5 || _parseAttempts % 50 == 0)
-                    {
-                        trace("[gamepad] fed " + available + "B first=0x"
-                              + byteHex(chunk) + " -> +" + (input.frameCount - before)
-                              + " frames (total " + input.frameCount + ")"
-                              + " status=" + status);
-                    }
-                }
-            }
-            catch (error:Error)
-            {
-                lastError = "read: " + error.message;
-            }
-        }
-
-        /**
-         * Translate the current input into key events.
-         *
-         * Split out from onFrame so the socket path can call it too: dispatching
-         * on data arrival decouples input from the frame rate, and the repeat
-         * timing that does need a clock is handled inside KeyInjector.flush().
-         */
         private function pumpKeys():void
-        {
-            if (injector == null)
-            {
-                return;
-            }
-            injector.flush();
-            apply(directionState());
-        }
-
-        private function onSocketData(event:ProgressEvent):void
-        {
-            var available:int = socket == null ? 0 : socket.bytesAvailable;
-            if (available <= 0)
-            {
-                return;
-            }
-            status = "data (" + available + "B)";
-            _dataEvents++;
-            // Parse and dispatch HERE, not only on the timer tick.
-            //
-            // Socket data arrives as an event when the OS delivers it, and is not
-            // subject to the frame/timer throttling Flash Player applies to
-            // background windows. Driving input from the data itself means the pad
-            // keeps working even when the tick rate collapses, which is exactly the
-            // situation where a player is most likely to think it is broken.
-            pollSocket();
-            pumpKeys();
-            if (_dataEvents <= 5 || _dataEvents % 20 == 0)
-            {
-                trace("[gamepad] dataEvent#" + _dataEvents + " avail=" + available
-                      + " read=" + bytesReceived
-                      + " frames=" + input.frameCount + " buttons=" + input.buttonHex()
-                      + " injected=" + injector.injectedCount);
-            }
-        }
-
-        private function onClose(event:Event):void
-        {
-            connected = false;
-            connecting = false;
-            status = "closed by bridge";
-            logTransition("CLOSED by bridge -> releaseAll");
-            releaseAll();
-            scheduleReconnect();
-        }
-
-        private function onSocketError(event:Event):void
-        {
-            connecting = false;
-            connected = false;
-            lastError = "connect failed - is a bridge running on port " + config.port + "?";
-            status = "error";
-            logTransition("IO_ERROR retry=" + _retries);
-            scheduleReconnect();
-        }
-
-        private function onSecurityError(event:Event):void
-        {
-            connecting = false;
-            connected = false;
-            lastError = "socket blocked by Flash security sandbox";
-            status = "error";
-            logTransition("SECURITY_ERROR");
-            // A sandbox refusal will not fix itself by trying again.
-        }
-
-        // -- per frame ------------------------------------------------------
-
-        private function onFrame(event:Event):void
-        {
-            if (injector == null)
-            {
-                return;
-            }
-            pumpKeys();
-            // While there is no bridge yet, watch for the port it publishes. This
-            // is the common case on startup: Main.swf is live before `main.py run`
-            // has finished writing out/gamepad.json.
-            if (!connected && !connecting)
-            {
-                _portPollTicks++;
-                if (_portPollTicks >= PORT_POLL_EVERY_N_FRAMES)
-                {
-                    _portPollTicks = 0;
-                    pollPortFile();
-                }
-            }
-            if (config.diag)
-            {
-                updateDiag();
-            }
-            // Heartbeat while diagKeys is on: without it, "connected but no keys"
-            // is indistinguishable from "no frames arriving" or "frames arriving
-            // with an empty button mask", which are very different bugs.
-            if (config.diag && config.diagKeys)
-            {
-                _heartbeatTicks++;
-                if (_heartbeatTicks >= 120)
-                {
-                    _heartbeatTicks = 0;
-                    trace("[gamepad] hb frames=" + input.frameCount
-                          + " bytes=" + bytesReceived
-                          + " buttons=" + input.buttonHex()
-                          + " injected=" + injector.injectedCount
-                          + " held=" + actions.heldSnapshot()
-                          + " status=" + status);
-                }
-            }
-        }
-
-        private function directionState():Object
-        {
-            var stick:Number = config.stickThreshold;
-            var padStick:Number = config.padStickThreshold;
-
-            var left:Boolean = input.dpadLeft || input.lx < -stick;
-            var right:Boolean = input.dpadRight || input.lx > stick;
-            var up:Boolean = input.dpadUp || input.ly > stick;
-            var down:Boolean = input.dpadDown || input.ly < -stick;
-
-            // "cardinal only" while a diagonal is held: the default zmxy3
-            // mapping puts the jump (W) on up and the dash on a double tapped
-            // up, so a diagonal stick push must not silently start jumping.
-            var diagonal:Boolean = (left || right) && (up || down);
-            if (config.cardinalOnlyDiagonals && diagonal && !input.dpadUp && !input.dpadDown)
-            {
-                var strong:Boolean = Math.abs(input.lx) >= padStick || Math.abs(input.ly) >= padStick;
-                if (!strong)
-                {
-                    if (Math.abs(input.lx) >= Math.abs(input.ly))
-                    {
-                        up = false;
-                        down = false;
-                    }
-                    else
-                    {
-                        left = false;
-                        right = false;
-                    }
-                }
-            }
-
-            return {
-                left: left,
-                right: right,
-                up: up,
-                down: down
-            };
-        }
-
-        /**
-         * Pad bits -> logical actions. Split in two because the ORDER in which
-         * synthetic presses land matters: BaseHero re-evaluates
-         * `keyarray.join("")` immediately after every KEY_DOWN, so a direction
-         * and an attack pressed in the same frame produce a different combo
-         * depending on which event is dispatched first (`"1010"` = S+J is a
-         * downward slash, `"0101"` = J+S is something else entirely).
-         *
-         * Attack/skill buttons are therefore pressed first and released last.
-         * On a real pad S and J are separate fingers and can be hit in the same
-         * frame; a keyboard physically cannot, but this reproduces the intended
-         * "hold the modifier, then attack" reading rather than leaving it to
-         * object key iteration order.
-         */
-        private function apply(direction:Object):void
         {
             if (injector == null)
             {
@@ -856,53 +334,67 @@ package speculum.gamepad
             {
                 keyProvider.sync(config);
             }
-            actions.dispatch(injector, direction, {
-                attack: input.a,
-                skill1: input.b,
-                skill2: input.x,
-                skill3: input.y,
-                skill4: input.lb,
-                skill5: input.rb,
-                skill6: input.start,
-                start: input.back,
-                back: input.lthumb,
-                swap: input.lthumb,
-                pick: input.rthumb
+            injector.flush();
+            actions.dispatch(injector, directionState(), {
+                attack: button("BUTTON_4"),
+                skill1: button("BUTTON_5"),
+                skill2: button("BUTTON_6"),
+                skill3: button("BUTTON_7"),
+                skill4: button("BUTTON_8"),
+                skill5: button("BUTTON_9"),
+                skill6: button("BUTTON_13"),
+                start: button("BUTTON_12"),
+                back: button("BUTTON_14"),
+                swap: button("BUTTON_14"),
+                pick: button("BUTTON_15")
             });
         }
 
-        private function releaseAll():void
+        private function directionState():Object
         {
-            if (injector != null)
+            var stick:Number = config.stickThreshold;
+            if (stick > 1) stick = stick / 32768;
+            var padStick:Number = config.padStickThreshold;
+            if (padStick > 1) padStick = padStick / 32768;
+
+            var lx:Number = axis("AXIS_0");
+            var ly:Number = axis("AXIS_1");
+            var left:Boolean = button("BUTTON_18") || lx < -stick;
+            var right:Boolean = button("BUTTON_19") || lx > stick;
+            var up:Boolean = button("BUTTON_16") || ly > stick;
+            var down:Boolean = button("BUTTON_17") || ly < -stick;
+
+            if (config.cardinalOnlyDiagonals)
             {
-                injector.releaseAll();
+                var diagonal:Boolean = (left || right) && (up || down);
+                if (diagonal && !button("BUTTON_16") && !button("BUTTON_17"))
+                {
+                    var strong:Boolean = Math.abs(lx) >= padStick || Math.abs(ly) >= padStick;
+                    if (!strong)
+                    {
+                        if (Math.abs(lx) >= Math.abs(ly))
+                        {
+                            up = false;
+                            down = false;
+                        }
+                        else
+                        {
+                            left = false;
+                            right = false;
+                        }
+                    }
+                }
             }
+            return {left: left, right: right, up: up, down: down};
         }
 
-        // -- diagnostics overlay --------------------------------------------
+        // -- diagnostics ----------------------------------------------------
 
-        /** Call from a debug harness: injects a key code as if a pad sent it. */
-        public function testKey(keyCode:int):void
-        {
-            if (injector == null)
-            {
-                return;
-            }
-            injector.dispatch(keyCode, "keyDown");
-            injector.dispatch(keyCode, "keyUp");
-        }
-
-        public function get keyInjector():KeyInjector
-        {
-            return injector;
-        }
-
-        private function buildDiag(stageNow:Stage):void
+        private function buildDiag(stageRef:Stage):void
         {
             diagHost = new Sprite();
             diagHost.mouseEnabled = true;
             diagHost.mouseChildren = true;
-
             diag = new TextField();
             diag.selectable = false;
             diag.mouseEnabled = true;
@@ -912,23 +404,19 @@ package speculum.gamepad
             diag.backgroundColor = 0x000000;
             diag.alpha = 0.78;
             diag.defaultTextFormat = new TextFormat("_typewriter", 11, 0x9BE564);
-            diag.text = "[gamepad] " + VERSION + " booting";
+            diag.text = "[gamepad] native " + VERSION;
             diag.width = 480;
-            diag.height = 160;
+            diag.height = 150;
             diag.addEventListener(MouseEvent.CLICK, toggleDiag);
             diagMinimized = config.diagMinimized;
-
             diagHost.addChild(diag);
-            stageNow.addChild(diagHost);
-            stageNow.addEventListener(Event.RESIZE, layoutDiag);
+            stageRef.addChild(diagHost);
+            stageRef.addEventListener(Event.RESIZE, layoutDiag);
             try
             {
-                // Above the game's own overlay layers, which sit well under this.
-                stageNow.setChildIndex(diagHost, stageNow.numChildren - 1);
+                stageRef.setChildIndex(diagHost, stageRef.numChildren - 1);
             }
-            catch (error:Error)
-            {
-            }
+            catch (error:Error) { }
             layoutDiag(null);
         }
 
@@ -939,9 +427,9 @@ package speculum.gamepad
                 diag.removeEventListener(MouseEvent.CLICK, toggleDiag);
                 diag = null;
             }
-            if (_stageRef != null)
+            if (stageNow != null)
             {
-                _stageRef.removeEventListener(Event.RESIZE, layoutDiag);
+                stageNow.removeEventListener(Event.RESIZE, layoutDiag);
             }
             if (diagHost != null && diagHost.parent != null)
             {
@@ -950,7 +438,6 @@ package speculum.gamepad
             diagHost = null;
         }
 
-        /** Click the overlay to switch between compact one-line and full info. */
         private function toggleDiag(event:MouseEvent):void
         {
             diagMinimized = !diagMinimized;
@@ -960,64 +447,60 @@ package speculum.gamepad
 
         private function layoutDiag(event:Event):void
         {
-            if (diagHost == null)
-            {
-                return;
-            }
+            if (diagHost == null) return;
             diagHost.x = 8;
             diagHost.y = 8;
         }
 
         private function updateDiag():void
         {
-            if (diag == null)
-            {
-                return;
-            }
+            if (diag == null) return;
             var now:Number = getTimer();
             if (_lastFpsAt == 0)
             {
                 _lastFpsAt = now;
-                _lastFpsFrames = input.frameCount;
+                _lastFpsFrames = _frameCount;
             }
             else if (now - _lastFpsAt >= 500)
             {
-                _fps = (input.frameCount - _lastFpsFrames) * 1000 / (now - _lastFpsAt);
+                _fps = (_frameCount - _lastFpsFrames) * 1000 / (now - _lastFpsAt);
                 _lastFpsAt = now;
-                _lastFpsFrames = input.frameCount;
+                _lastFpsFrames = _frameCount;
             }
-            if (now - lastDiagUpdate < 100)
-            {
-                return;
-            }
+            if (now - lastDiagUpdate < 100) return;
             lastDiagUpdate = now;
 
             if (diagMinimized)
             {
                 diag.width = 330;
                 diag.height = 18;
-                diag.text = "[gamepad] " + (connected ? "ON" : "OFF")
-                    + " " + Math.round(_fps) + "fps"
-                    + " | click to expand";
+                diag.text = "[gamepad] " + (device != null ? "ON" : "OFF")
+                    + " " + Math.round(_fps) + "Hz | click to expand";
                 return;
             }
 
             diag.width = 480;
             diag.height = config.diagKeys ? 250 : 170;
             var lines:Array = [];
-            lines.push("[gamepad] v" + VERSION + " " + config.host + ":" + config.port
-                + " " + status + "  (click to minimize)");
-            lines.push(
-                "link: " + (connected ? "UP" : (connecting ? "connecting" : "DOWN"))
-                + "   fps=" + Math.round(_fps)
-                + "   frames=" + input.frameCount
-                + "  bytes=" + bytesReceived
-                + "  injected=" + injector.injectedCount
-            );
-            lines.push("pad: buttons=" + input.buttonHex()
-                + "  LX=" + input.lx + " LY=" + input.ly
-                + "  LT=" + input.lt + " RT=" + input.rt);
-            lines.push("held: " + actions.heldSnapshot());
+            lines.push("[gamepad] native v" + VERSION + "  " + status
+                + "  (click to minimize)");
+            lines.push("poll=" + Math.round(_fps) + "Hz  ticks=" + _frameCount
+                + "  injected=" + (injector != null ? injector.injectedCount : 0));
+            var pressed:Array = [];
+            if (button("BUTTON_4")) pressed.push("A");
+            if (button("BUTTON_5")) pressed.push("B");
+            if (button("BUTTON_6")) pressed.push("X");
+            if (button("BUTTON_7")) pressed.push("Y");
+            if (button("BUTTON_8")) pressed.push("LB");
+            if (button("BUTTON_9")) pressed.push("RB");
+            if (button("BUTTON_12")) pressed.push("View");
+            if (button("BUTTON_13")) pressed.push("Start");
+            if (button("BUTTON_14")) pressed.push("L3");
+            if (button("BUTTON_15")) pressed.push("R3");
+            lines.push("buttons: " + (pressed.length > 0 ? pressed.join("+") : "-")
+                + " | LX=" + axis("AXIS_0").toFixed(2)
+                + " LY=" + axis("AXIS_1").toFixed(2));
+            lines.push("held: " + (actions != null ? actions.heldSnapshot() : "[]"));
             lines.push("map: A=" + config.describe("attack")
                 + "  B=" + config.describe("skill1")
                 + "  X=" + config.describe("skill2")
@@ -1030,13 +513,9 @@ package speculum.gamepad
                     lines.push("  " + action + " -> " + config.describe(action));
                 }
             }
-            if (injector.forgingUnsupported)
+            if (injector != null && injector.forgingUnsupported)
             {
-                lines.push("!! runtime refused a forged keyCode - see tests/probe");
-            }
-            else if (lastError.length > 0)
-            {
-                lines.push("!! " + lastError);
+                lines.push("!! runtime refused forged keyCode");
             }
             diag.text = lines.join("\n");
         }
