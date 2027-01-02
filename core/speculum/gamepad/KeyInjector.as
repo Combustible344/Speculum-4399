@@ -229,7 +229,7 @@ package speculum.gamepad
             }
         }
 
-        /** Release everything - used when the bridge loses its socket. */
+        /** Release everything - used when the gamepad disconnects or the layer detaches. */
         public function releaseAll():void
         {
             // Clear the reference counts too, otherwise the next acquire() would

@@ -21,11 +21,10 @@ package speculum.gamepad
      * Native ActionScript gamepad layer.
      *
      * Flash Player 32 exposes XInput controllers directly through
-     * flash.ui.GameInput.  That removes the old Python -> TCP -> Flash socket
-     * hop entirely: the injected Main.swf polls GameInput itself at ~120 Hz and
-     * turns held buttons/sticks into synthetic KeyboardEvents on the shared
-     * stage.  The injected game SWF reads those through its own keyboard
-     * handlers (com.nitrome.game.Key on Double Edged).
+     * flash.ui.GameInput. The injected Main.swf polls GameInput itself at
+     * ~120 Hz and turns held buttons/sticks into synthetic KeyboardEvents on
+     * the shared stage. The injected game SWF reads those through its own
+     * keyboard handlers (com.nitrome.game.Key on Double Edged).
      *
      * Control ids for an XInput pad (verified on Flash Player 32, 0.4.0):
      *   AXIS_0/1 left stick, AXIS_2/3 right stick
@@ -107,7 +106,7 @@ package speculum.gamepad
          * Starts the poll timer; the game's KeyboardEvent listeners are already
          * registered by this point (or will be during their first frame).
          */
-        public function attach(stageRef:Stage, port:int = -1, host:String = null):void
+        public function attach(stageRef:Stage):void
         {
             disposing();
             stageNow = stageRef;

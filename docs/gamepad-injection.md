@@ -3,8 +3,8 @@
 本文记录当前“原生手柄 → 键盘事件”注入方案的最终实现，供后续维护、移植到其他游戏、排查问题和继续优化时参考。
 
 > 结论先行：**Flash Player 32 自带 `flash.ui.GameInput`，可以直接读取 XInput 手柄。**
-> 当前实现完全在注入的 ActionScript 中轮询手柄，不再经过 Python、TCP、socket 或端口握手。
-> 之前旧代码注释里“Flash Player 没有 Gamepad API”的说法是错误的。
+> 当前实现完全在注入的 ActionScript 中轮询手柄，手柄输入不经过任何外部进程、端口或 socket 传输。
+> 本项目只保留这一条输入路径，旧输入桥的代码、配置字段和文档指引都已删除。
 
 ## 1. 整体目标
 
@@ -60,34 +60,12 @@ Flash Player 32  ──►  out/Main.swf（SpeculumLoader）
 
 从用户视角：**手柄按钮 → Flash 原生 `GameInput` → 注入层合成键盘事件 → 游戏原键盘逻辑**。
 
-## 3. 为什么放弃 Python TCP 桥
+## 3. 设计约束：手柄输入只在 ActionScript 内完成
 
-早期实现链路是：
-
-```text
-Python ctypes XInput（120Hz）
-  → 14 字节 TCP 帧
-  → Flash Socket/ProgressEvent
-  → GamepadInput 解析
-  → KeyInjector 合成键盘事件
-```
-
-这条链路能跑通，但实际游戏体验很差：明显延迟、快速点按 A 时常丢失、推摇杆响应慢且时灵时不灵。原因包括：
-
-- 多了 Python 进程、本机 TCP、Flash Socket 事件三层异步链路；
-- 后台/非前台窗口下 Flash 的 Timer 和 Socket 事件可能被节流；
-- 一次 socket 读取可能包含多帧，旧 `GamepadInput.feed()` 只取最终状态，快速“按下+松开”会被整段吞掉；
-- 一次 socket 回调里 `pumpKeys()` 在整批帧之后才执行，进一步放大丢按键问题；
-- 即使后来加入逐帧处理、短按 50ms 保持、120Hz 轮询等补丁，链路本身仍不够直接。
-
-最终确认 Flash Player 32 支持 `flash.ui.GameInput` 后，直接删除了 Python 桥：
-
-- `speculum/bridge_server.py`、`speculum/xinput.py` 不再运行，也不进入新的存档包；
-- `main.py run` 不再启动桥、不再生成 `gamepad.port`；
-- `Main.swf` 自己用 `GameInput` 轮询，延迟只取决于轮询间隔和游戏帧率；
-- 旧的 `GamepadInput.as` 和配置里的 `host`/`port`/`portFile` 字段属于已停用方案，当前运行不使用，可在后续清理。
-
-> 不要为了“通用性”重新引入 socket 桥作为主路径。只有目标 Flash Player 不支持 `GameInput` 时，才考虑保留一个单独的可选回退方案。
+- 手柄物理读取只允许使用注入到 `Main.swf` 的 `flash.ui.GameInput`。
+- **禁止**增加外部进程读取手柄、TCP/UDP/本地 socket 传输、端口文件/端口轮询握手，或把手柄状态从其他进程转发进 Flash。
+- `main.py` 只负责本地资源代理和诊断日志接收，不参与手柄输入；`backends/` 同理。
+- 不存在备选路径或降级开关：不要为了兼容性重新添加旧的输入桥。本项目已删除旧输入桥的源文件、配置字段、测试和文档指引。
 
 ## 4. 已验证的 `GameInput` 行为
 
@@ -169,7 +147,7 @@ Python ctypes XInput（120Hz）
 - **配置异步加载**：构造函数先 `applyConfig()`（默认配置，`diag=false`），加载完成后再 `applyConfig()` 一次；真正的 `diag=true` 来自 `gamepad.json`，不会在配置加载前凭空创建覆盖层；
 - **`diag` 的默认值**：`GamepadConfig` 类字段默认 `false`，当前 `core/gamepad.json` 模板默认 `true`；覆盖层只在 `applyConfig()` 且 `stageNow != null` 时创建，配置改为 false 时 `destroyDiag()` 会移除旧面板；
 - **`pollIntervalMs`**：Timer 在 `attach()` 时创建，默认 8ms。如果后续有人把配置改得不是 8ms，需要确保配置在 `attach` 前已加载或让 `applyConfig` 重建 Timer；
-- **无网络、无 socket**：不要再往这个类里加 TCP/端口逻辑。
+- **输入层边界**：手柄读取只能通过本类的 `flash.ui.GameInput`；不要增加外部进程、TCP/端口或 socket 逻辑。
 
 ### 5.3 `core/speculum/gamepad/GamepadConfig.as`
 
@@ -199,8 +177,6 @@ Python ctypes XInput（120Hz）
 `overrideKeyCodes(action, codes)` 允许 Provider 在运行时替换某个动作的按键列表，不触碰其他配置。
 
 `DEFAULT_MAPPING` 是 `gamepad.json` 丢失时的兜底，当前是双刃战士玩家 1 的 `WASD + J/K` 版本。
-
-> `host`、`port`、`portFile` 是旧 Python socket 桥留下的字段，原生 `GameInput` 版本不使用。可在未来版本清理。
 
 ### 5.4 `core/speculum/gamepad/InputActions.as`
 
@@ -250,19 +226,13 @@ Python ctypes XInput（120Hz）
 4. 调用 `write_gamepad_config(out, log_url, log_file)`，把模板 `core/gamepad.json` 复制到 `out/gamepad.json`，并注入本次运行的 `logUrl` 和 `logFile` 绝对路径；`logUrl` 为 `http://localhost:<port>/+http://api.speculum.fake/__gamepad_log`；
 5. 启动 Flash Player 运行 `out/Main.swf`。
 
-不再启动 `GamepadBridge` 的 Python 版本，也不再写 `gamepad.port`。日志接口是 `backends/handler.py` 中的 `@handle("post", "api.speculum.fake", r"/__gamepad_log")`，它把 POST 的 UTF-8 文本追加写入 `out/gamepad-debug.log`（与 `main.py run` 使用同一个工作目录）。如果以后从别的入口启动游戏，也必须保证 `out/gamepad.json` 存在或使用内置默认映射；若没有 `logUrl`，面板和日志仍在内存工作，只是状态停留在 `memory`，无法落盘。
+手柄输入不经过 `main.py` 或 `SpeculumServer`。日志接口是 `backends/handler.py` 中的 `@handle("post", "api.speculum.fake", r"/__gamepad_log")`，它把 POST 的 UTF-8 文本追加写入 `out/gamepad-debug.log`（与 `main.py run` 使用同一个工作目录）。如果以后从别的入口启动游戏，也必须保证 `out/gamepad.json` 存在或使用内置默认映射；若没有 `logUrl`，面板和日志仍在内存工作，只是状态停留在 `memory`，无法落盘。
 
 ### 5.9 `speculum/archive.py`
 
 `INJECTION_FILES` / `INJECTION_DIRS` 决定存档包里会带走哪些运行时文件。`core/` 目录（包含 `speculum/gamepad/*.as`、`core/gamepad.json`）会整体进入 `injection/` 快照；`main.py`、`backends/`、`speculum/swfutil.py` 等按列表复制。
 
-旧 Python 桥的 `speculum/bridge_server.py`、`speculum/xinput.py` 已不在清单里，也不要再加入。
-
-### 5.10 遗留文件说明
-
-- `core/speculum/gamepad/GamepadInput.as`：旧 socket 14 字节帧解析器，当前原生 `GameInput` 版本不引用，可安全删除；
-- `GamepadConfig` 的 `host` / `port` / `portFile`：旧 socket 桥遗留字段，配置里即使保留也不会影响原生轮询；
-- `tests/test_gamepad_bridge.py`、`speculum/bridge_server.py`、`speculum/xinput.py` 已在原生版本中删除。
+`injection/core/speculum/gamepad/` 是唯一的手柄实现目录；不要再恢复旧输入桥，也不要把其他输入实现加入清单。
 
 ## 6. `core/gamepad.json` 配置参考
 
@@ -532,7 +502,7 @@ SuppressDebuggerExceptionDialogs=1
   'D:\WorkSpace\Speculum-4399\runtime_cache\links\<hash>\out' `
   --name '双刃战士（原生手柄版）' `
   --source-url 'https://www.4399.com/flash/14941_2.htm' `
-  --exclude 'gamepad.json' --exclude 'gamepad.port' --exclude 'gamepad-debug.log'
+  --exclude 'gamepad.json' --exclude 'gamepad-debug.log'
 ```
 
 注意：
@@ -590,7 +560,7 @@ runtime_cache\<包SHA256>\run\
 - [ ] 构造/触发一次未捕获错误（或观察 `CharacterFinal.updateClip()` 复现），面板 `errors` 的 total 增长、unique 只增一次，日志首次出现完整堆栈、后续按 10/100/1000 计数，不刷屏；
 - [ ] Y 按钮日志显示 `key down space (32) action=skill3`；等当前行文字显示完后按住 Y，主对话能逐行推进并最终隐藏；A 按钮按当前攻击键同样满足推进条件；角色头顶小气泡不可跳过（原版设计）；
 - [ ] 退出游戏后日志文件仍能打开；新包运行时路径显示为新 hash 的 `run\out\gamepad-debug.log`；
-- [ ] 重新打包后的新包包含新的 `injection/core/speculum/gamepad/*.as`、`injection/main.py`、`injection/core/gamepad.json`，且不含旧 Python 桥文件；
+- [ ] 重新打包后的新包包含新的 `injection/core/speculum/gamepad/*.as`、`injection/main.py`、`injection/core/gamepad.json`，且不含旧输入桥、端口或 socket 文件；
 - [ ] 新包运行缓存中已迁移需要的 `.sol`（若依赖旧改键/进度）。
 
 ## 11. 已知限制与后续方向
@@ -599,13 +569,12 @@ runtime_cache\<包SHA256>\run\
 - 右摇杆（AXIS_2/3）、LT/RT（BUTTON_10/11）当前未映射；如需使用可在 `pumpKeys()` 中接入。
 - 游戏如果只认 `Key.isDown` 而不用事件更新表，或者键盘状态由原生扩展/其他方式维护，合成舞台事件可能无效；移植前先检查目标游戏的输入类。
 - `NitromeKeyProvider` 依赖游戏全局 `com.nitrome.game.Key.custom` 布局；其他引擎需要新 Provider。
-- `GameInput` 是 Flash Player 32 的能力；目标项目已固定使用该版本。若要兼容更旧 Flash Player，需保留独立回退路径，而不是把 socket 桥塞回主流程。
+- `GameInput` 是 Flash Player 32 的能力；目标项目已固定使用该版本。本项目不做旧 Flash Player 的手柄兼容，也不会添加外部进程或 socket 输入回退。
 - 窗口处于后台时 Flash Player 可能降低 Timer 频率；应保持游戏窗口前台聚焦。
 - 日志发送失败的 payload 只保留在内存 `logText` 中，不会自动补写；需要时用 `[COPY LOG]` 保存。Flush 定时器只触发重试当前队列，不能恢复已经被移除的失败 payload。
 - `copyLog` 依赖 `System.setClipboard`；某些受限制的播放环境可能拒绝，面板会显示 `copy failed:`。
 - 未捕获错误捕获依赖 `loaderInfo.uncaughtErrorEvents`；在加载游戏 SWF 之前安装，能覆盖正常运行时错误，但不能拦截加载前/不经过 AVM2 的插件级崩溃。错误去重键包含完整堆栈，如果游戏每帧生成不同的动态堆栈，去重效果会下降。
 - `CharacterFinal.updateClip()` 的 #1009 只是被记录/抑制，游戏自身的空引用 bug 尚未修复；不要因为面板里不再刷屏就认为根因已消失。
-- 旧 `GamepadInput.as`、`host`/`port`/`portFile` 字段可清理，但清理后要重新编译并重新打包。
 
 ## 12. 快速排错
 
@@ -626,10 +595,8 @@ runtime_cache\<包SHA256>\run\
 
 ## 13. 关键提交历史（参考）
 
-- `3df521c`：初版通用手柄动态注入 + 按需资源代理（当时还是 Python TCP 桥）
-- `2e25318`：降低摇杆阈值、允许斜向、提高轮询/关闭 Nagle
-- `d21e218`：逐帧处理 socket 帧、短按 50ms 保持、可折叠诊断
-- `937eac0`：**改为纯 ActionScript `flash.ui.GameInput`，删除 Python 桥**（当前采用的方向）
+- `937eac0`：**切换为纯 ActionScript `flash.ui.GameInput`**（当前唯一输入方向）
 - 本次改动（`0.3.0-native`）：诊断面板改版（COPY LOG / MINIMIZE / EXPAND）、运行日志 `out/gamepad-debug.log` 经由本地 `/__gamepad_log` 落盘、`UncaughtErrorEvent` 捕获游戏未处理错误并按消息+堆栈去重、按键 press/release 日志、Y/A 对话推进链路的日志验证（实际推进规则由游戏 `SpeechBubble.hide()` 决定）。
+- 本次清理：删除不再使用的旧帧解析类、旧输入桥配置字段、`attach()` 的旧参数，以及文档、测试缓存和运行缓存中的旧输入桥残留。
 
-后续修改手柄层时，请以最新提交和本文第 1~12 节的实际代码为准，不要回到已被验证体验很差的 Python/socket 主路径。
+后续修改手柄层时，请以最新提交和本文第 1~12 节的实际代码为准；不要重新引入外部进程、TCP/socket 或端口握手来读取/转发手柄输入。

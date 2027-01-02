@@ -31,8 +31,8 @@ package speculum.gamepad
      * frame. Getting it backwards is invisible in a status line and only shows up
      * as "the controller sometimes does two things at once".
      *
-     * Keeping this in a class with no socket, no stage and no timer is what makes
-     * it testable - see core/speculum/test/InputActionsProbeMain.as.
+     * Keeping this in a class with no stage and no timer is what makes it
+     * testable - see core/speculum/test/InputActionsProbeMain.as.
      */
     public class InputActions
     {

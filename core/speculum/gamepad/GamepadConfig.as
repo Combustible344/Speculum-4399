@@ -7,7 +7,6 @@ package speculum.gamepad
      *
      * {
      *   "enabled": true,
-     *   "port": 49721,
      *   "pollIntervalMs": 8,
      *   "diag": true,
      *   "diagKeys": false,
@@ -33,17 +32,6 @@ package speculum.gamepad
         public var names:Object = {};
 
         public var enabled:Boolean = true;
-        public var host:String = "127.0.0.1";
-        public var port:int = 0;
-        /**
-         * Relative URL holding the live port, written by the Python bridge the
-         * moment it binds.
-         *
-         * Needed because the OS picks the port, so it changes every run, and
-         * Main.swf may ask for the bridge before `main.py run` has rewritten
-         * out/gamepad.json with it. This file is never stale.
-         */
-        public var portFile:String = "gamepad.port";
         public var pollIntervalMs:int = 8;
         public var diag:Boolean = false;
         public var diagKeys:Boolean = false;
@@ -110,18 +98,6 @@ package speculum.gamepad
             if (json.enabled != undefined)
             {
                 config.enabled = Boolean(json.enabled);
-            }
-            if (json.host != undefined)
-            {
-                config.host = String(json.host);
-            }
-            if (json.port != undefined)
-            {
-                config.port = int(json.port);
-            }
-            if (json.portFile != undefined)
-            {
-                config.portFile = String(json.portFile);
             }
             if (json.pollIntervalMs != undefined)
             {

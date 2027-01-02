@@ -223,7 +223,7 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 ## 原生手柄支持（动态注入）
 
 注入到 `Main.swf` 的 `speculum.gamepad.GamepadBridge` 直接使用 Flash Player 32 自带的
-`flash.ui.GameInput` 读取 XInput 手柄（`AXIS_0..3`、`BUTTON_4..19`），无需 Python 进程、端口握手或本地 socket。
+`flash.ui.GameInput` 读取 XInput 手柄（`AXIS_0..3`、`BUTTON_4..19`），手柄输入完全在 ActionScript 中完成。
 它每 8ms 轮询一次，并在共享舞台上合成 `KeyboardEvent`。游戏按 KeyboardEvent 或轮询键盘状态都能工作，
 不依赖 Steam 映射。`KeyInjector` 会为短按保留至少 `minKeyHoldMs`（默认 50ms），避免快速点按落在 30fps 游戏帧之间。
 

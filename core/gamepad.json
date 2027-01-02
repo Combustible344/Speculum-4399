@@ -1,14 +1,13 @@
 {
     "_comment": [
         "手柄映射表。由 `main.py run` 在 out/ 目录生成，游戏内的注入层会读取它。",
+        "手柄输入完全由 Main.swf 内的 ActionScript flash.ui.GameInput 读取；不存在外部进程输入桥、端口或 socket。",
         "改键只需编辑这个文件再重启游戏，不需要重新编译 SWF。",
         "普通映射用 key；同一个动作需要同时按多个键时用 keys 数组。",
         "适配 4399《双刃战士》(Double Edged) 玩家1。gameKeyProvider=nitrome 时会自动读取游戏内改键（Key.custom），下面的 mapping 仅作兜底。",
-        "动作名 -> 手柄按键：left/right/up/down=左摇杆+十字键，attack=A，skill1=B，skill2=X（特殊攻击），skill3=Y（跳过对话），skill6=Start，start=View，back=L3。"
+        "动作名 -> 手柄按键：left/right/up/down=左摇杆+十字键，attack=A，skill1=B，skill2=X（特殊攻击），skill3=Y（空格，推进主对话，需等当前行文字显示完，可按住），skill6=Start，start=View，back=L3。"
     ],
     "enabled": true,
-    "host": "127.0.0.1",
-    "port": 0,
     "pollIntervalMs": 8,
     "diag": true,
     "diagKeys": false,
@@ -63,7 +62,7 @@
         }
     },
     "_actions": {
-        "mapping": "手柄 -> 键盘：左摇杆/十字键=游戏内当前移动键；A=攻击/对话；B=跳跃；X=攻击+跳跃（特殊攻击）；Y=空格（跳过对话）；Start=Esc；View=Enter；L3=Esc",
+        "mapping": "手柄 -> 键盘：左摇杆/十字键=游戏内当前移动键；A=攻击；B=跳跃；X=攻击+跳跃（特殊攻击）；Y=空格（推进主对话，等文字显示完，可按住）；Start=Esc；View=Enter；L3=Esc",
         "unused": "LB、RB、R3 及 LT/RT 故意留空，避免误触。"
     }
 }

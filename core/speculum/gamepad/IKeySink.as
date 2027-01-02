@@ -2,7 +2,7 @@ package speculum.gamepad
 {
     /**
      * Just enough of KeyInjector for InputActions to drive, so the dispatch
-     * ORDER can be unit tested without a socket, a stage or a game.
+     * ORDER can be unit tested without a stage or a game.
      *
      * This exists because ordering is the one property of the pad layer that a
      * status line cannot show and an end to end test cannot reliably pin down:
