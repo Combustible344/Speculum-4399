@@ -220,6 +220,39 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 
 5. 参照 `.env.example` 创建 `.env` 文件，填写相关信息。
 
+## 原生手柄支持（动态注入）
+
+`main.py run` 启动游戏时会在本机回环地址启动一个 XInput 桥（`speculum/bridge_server.py`），
+注入到 `Main.swf` 的 `speculum.gamepad.GamepadBridge` 通过本地 socket 接收手柄状态，
+并在共享舞台上合成 `KeyboardEvent`。游戏按 KeyboardEvent 或轮询键盘状态都能工作，不依赖 Steam 映射。
+
+注入层本身是通用的键盘事件适配器，不直接依赖具体游戏。游戏自己的改键表通过独立的
+`IKeyProvider` 适配器接入：`gamepad.json` 中配置 `"gameKeyProvider": "nitrome"` 时，
+`NitromeKeyProvider` 会读取 `com.nitrome.game.Key.custom`，自动跟随游戏内的当前键位。
+
+当前《双刃战士》(Double Edged) 配置：
+
+- 左摇杆 / 十字键 → 跟随游戏内角色1的移动键（兜底为 `W` `A` `S` `D`）
+- A → 跟随攻击/对话键（兜底为 `J`）
+- B → 跟随跳跃键（兜底为 `K`）
+- X → 同时按下当前“攻击 + 跳跃”键（特殊攻击）
+- Y → `空格`（跳过对话）
+- Start → `Esc`，View → `Enter`，左摇杆按下 → `Esc`
+- LB、RB、右摇杆按下及 LT/RT 未绑定
+
+改键可以直接在游戏内完成；也可以编辑 `core/gamepad.json`（或运行目录的 `core/gamepad.json`）：
+普通动作使用 `key`，同一动作需要同时按多个键时使用 `keys` 数组。手柄层与适配器编译进了 `Main.swf`，
+旧存档包需要重新打包才会包含它。
+
+## 资源按需拉取
+
+游戏通过注入层发出的资源请求由本地代理处理，策略是**本地优先、缺失回源**：
+
+- `out/` 或 `out/cache/` 中已有的文件直接返回；
+- 相对路径按游戏的 `baseurl` 拼成远端地址，绝对 `http(s)` 地址按原地址请求；
+- 拉取成功后写入 `out/cache/`（跨域资源在 `out/cache/_remote/` 下），下次直接命中缓存；
+- `file:///.../out/...` 路径会映射回远端同一相对路径，因此大型游戏不必一次性下载全部资源。
+
 ## 协议
 除 `external` 文件夹下的文件外，其余文件均采用 [AGPL-3.0 协议](LICENSE) 进行许可。
 

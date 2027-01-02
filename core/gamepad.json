@@ -1,0 +1,66 @@
+{
+    "_comment": [
+        "手柄映射表。由 `main.py run` 在 out/ 目录生成，游戏内的注入层会读取它。",
+        "改键只需编辑这个文件再重启游戏，不需要重新编译 SWF。",
+        "普通映射用 key；同一个动作需要同时按多个键时用 keys 数组。",
+        "适配 4399《双刃战士》(Double Edged) 玩家1。gameKeyProvider=nitrome 时会自动读取游戏内改键（Key.custom），下面的 mapping 仅作兜底。",
+        "动作名 -> 手柄按键：left/right/up/down=左摇杆+十字键，attack=A，skill1=B，skill2=X（特殊攻击），skill3=Y（跳过对话），skill6=Start，start=View，back=L3。"
+    ],
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 0,
+    "pollIntervalMs": 8,
+    "diag": false,
+    "diagKeys": false,
+    "gameKeyProvider": "nitrome",
+    "gameKeyClass": "com.nitrome.game.Key",
+    "gameKeyPlayer": 1,
+    "stickThreshold": 12000,
+    "padStickThreshold": 20000,
+    "repeat": {
+        "initialDelayMs": 400,
+        "intervalMs": 45
+    },
+    "mapping": {
+        "left": {
+            "key": "a"
+        },
+        "right": {
+            "key": "d"
+        },
+        "up": {
+            "key": "w"
+        },
+        "down": {
+            "key": "s"
+        },
+        "attack": {
+            "key": "j"
+        },
+        "skill1": {
+            "key": "k"
+        },
+        "skill2": {
+            "keys": [
+                "j",
+                "k"
+            ]
+        },
+        "skill3": {
+            "key": "space"
+        },
+        "skill6": {
+            "key": "escape"
+        },
+        "start": {
+            "key": "enter"
+        },
+        "back": {
+            "key": "escape"
+        }
+    },
+    "_actions": {
+        "mapping": "手柄 -> 键盘：左摇杆/十字键=游戏内当前移动键；A=攻击/对话；B=跳跃；X=攻击+跳跃（特殊攻击）；Y=空格（跳过对话）；Start=Esc；View=Enter；L3=Esc",
+        "unused": "LB、RB、R3 及 LT/RT 故意留空，避免误触。"
+    }
+}

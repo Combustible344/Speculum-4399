@@ -11,6 +11,7 @@ package speculum.loader
 	import flash.net.URLLoader;
 	import flash.net.URLRequest;
 	import unit4399.events.*;
+	import speculum.gamepad.GamepadBridge;
 	import flash.display.Loader;
 	import flash.display.LoaderInfo;
 	import flash.display.MovieClip;
@@ -26,6 +27,8 @@ package speculum.loader
 		// Fake 4399 point balance; overridden by game.json "balance" when present.
 		private var pointBalance:Number = 20000;
 		private var formatter:DateTimeFormatter = new DateTimeFormatter(LocaleID.DEFAULT);
+		/** Kept public so the injected pad layer cannot be garbage collected. */
+		public var gamepad:GamepadBridge = null;
 
 		public function SpeculumLoader(params:Object = null):void
 		{
@@ -79,6 +82,30 @@ package speculum.loader
 			}
 			this.addChild(this.game as DisplayObject);
 			trace("ok");
+			this.startGamepad();
+		}
+
+		/**
+		 * Start the native gamepad layer on the shared stage.
+		 *
+		 * The layer lives in Main.swf (which we control) rather than in the
+		 * injected game SWF, and only dispatches ordinary KeyboardEvents on the
+		 * shared stage. Games that listen to KEY_DOWN/KEY_UP or poll their own
+		 * key-state table (as Double Edged does in com.nitrome.game.Key) work
+		 * without any game-specific patches.
+		 */
+		private function startGamepad():void
+		{
+			try
+			{
+				this.gamepad = new GamepadBridge();
+				this.gamepad.attach(stage);
+				trace("[speculum] gamepad layer attached");
+			}
+			catch (error:Error)
+			{
+				trace("[speculum] gamepad layer failed to start: " + error.message);
+			}
 		}
 
 		/* API */
