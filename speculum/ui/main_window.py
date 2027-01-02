@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStatusBar,
-    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -42,7 +41,12 @@ from speculum.link_pack import LinkPacker
 from speculum.link_runner import LinkRunner, LinkSession, link_name
 from speculum.pack_library import PackCatalog, PackInfo
 from speculum.pack_runner import LaunchSession, PackRunner, read_log_tail
-from speculum.ui.theme import make_app_icon, make_link_icon, make_search_icon
+from speculum.ui.theme import (
+    make_app_icon,
+    make_link_icon,
+    make_search_icon,
+    make_svg_icon,
+)
 from speculum.ui.widgets import (
     DetailsPanel,
     EntryPickDialog,
@@ -159,10 +163,12 @@ class MainWindow(QMainWindow):
         self.busy_bar.setVisible(False)
         status.addPermanentWidget(self.busy_bar)
         self.running_label = QLabel("")
-        self.running_label.setStyleSheet("color: #ddb36f; font-weight: 600;")
+        self.running_label.setStyleSheet("color: #7dcfff; font-weight: 600;")
         status.addPermanentWidget(self.running_label)
         self.stop_button = QPushButton("停止游戏")
         self.stop_button.setObjectName("StopButton")
+        self.stop_button.setIcon(make_svg_icon("square", "#f7768e"))
+        self.stop_button.setIconSize(QSize(14, 14))
         self.stop_button.setVisible(False)
         self.stop_button.clicked.connect(self.stop_game)
         status.addPermanentWidget(self.stop_button)
@@ -216,7 +222,7 @@ class MainWindow(QMainWindow):
 
         self.scan_button = QPushButton("重新扫描")
         self.scan_button.setObjectName("ToolbarButton")
-        self.scan_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
+        self.scan_button.setIcon(make_svg_icon("refresh-cw", "#a9b1d6"))
         self.scan_button.setIconSize(QSize(16, 16))
         self.scan_button.setFixedHeight(38)
         self.scan_button.clicked.connect(self.start_scan)
@@ -224,7 +230,7 @@ class MainWindow(QMainWindow):
 
         self.add_button = QPushButton("添加目录")
         self.add_button.setObjectName("ToolbarButton")
-        self.add_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
+        self.add_button.setIcon(make_svg_icon("folder-plus", "#a9b1d6"))
         self.add_button.setIconSize(QSize(16, 16))
         self.add_button.setFixedHeight(38)
         self.add_button.clicked.connect(self.add_library_directory)
@@ -232,7 +238,7 @@ class MainWindow(QMainWindow):
 
         self.settings_button = QPushButton("设置")
         self.settings_button.setObjectName("ToolbarButton")
-        self.settings_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
+        self.settings_button.setIcon(make_svg_icon("settings", "#a9b1d6"))
         self.settings_button.setIconSize(QSize(16, 16))
         self.settings_button.setFixedHeight(38)
         self.settings_button.clicked.connect(self.open_settings)
@@ -483,7 +489,7 @@ class MainWindow(QMainWindow):
 
         if self._scan_errors:
             error = QLabel(f"有 {len(self._scan_errors)} 个 ZIP 无法读取，详见扫描结果提示。")
-            error.setStyleSheet("color: #e7a6a8;")
+            error.setStyleSheet("color: #f7768e;")
             error.setAlignment(Qt.AlignmentFlag.AlignCenter)
             error.setWordWrap(True)
             layout.addWidget(error)

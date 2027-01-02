@@ -35,7 +35,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
-    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -44,7 +43,7 @@ from speculum.launcher_settings import LauncherConfig
 from speculum.link_runner import LinkLaunchError, normalize_link
 from speculum.pack_library import PackInfo
 from speculum.pack_runner import read_log_tail
-from speculum.ui.theme import AVATAR_COLORS, make_app_icon
+from speculum.ui.theme import AVATAR_COLORS, make_app_icon, make_svg_icon
 
 
 def format_bytes(size: int) -> str:
@@ -216,7 +215,7 @@ class PackCard(QFrame):
         self.launch_button.setObjectName("CardLaunchButton")
         self.launch_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.launch_button.setFixedSize(92, 36)
-        self.launch_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.launch_button.setIcon(make_svg_icon("play", "#15161e"))
         self.launch_button.setIconSize(QSize(16, 16))
         self.launch_button.setEnabled(pack.launch_mode != "none" and not pack.error)
         self.launch_button.setToolTip(
@@ -347,23 +346,29 @@ class DetailsPanel(QFrame):
         self.launch_button = QPushButton("启动")
         self.launch_button.setObjectName("PrimaryButton")
         self.launch_button.setMinimumHeight(40)
+        self.launch_button.setIcon(make_svg_icon("play", "#15161e"))
+        self.launch_button.setIconSize(QSize(16, 16))
         self.launch_button.clicked.connect(self._launch)
         button_grid.addWidget(self.launch_button, 0, 0, 1, 2)
 
         self.verify_button = QPushButton("重新校验")
         self.verify_button.setObjectName("ToolbarButton")
-        self.verify_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
+        self.verify_button.setIcon(make_svg_icon("shield-check", "#a9b1d6"))
+        self.verify_button.setIconSize(QSize(16, 16))
         self.verify_button.clicked.connect(self._verify)
         button_grid.addWidget(self.verify_button, 1, 0)
 
         self.open_button = QPushButton("打开位置")
         self.open_button.setObjectName("ToolbarButton")
-        self.open_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
+        self.open_button.setIcon(make_svg_icon("folder-open", "#a9b1d6"))
+        self.open_button.setIconSize(QSize(16, 16))
         self.open_button.clicked.connect(self._open_folder)
         button_grid.addWidget(self.open_button, 1, 1)
 
         self.clear_button = QPushButton("清理缓存")
         self.clear_button.setObjectName("ToolbarButton")
+        self.clear_button.setIcon(make_svg_icon("trash", "#a9b1d6"))
+        self.clear_button.setIconSize(QSize(16, 16))
         self.clear_button.clicked.connect(self._clear)
         button_grid.addWidget(self.clear_button, 2, 0, 1, 2)
         layout.addLayout(button_grid)
