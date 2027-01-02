@@ -248,6 +248,9 @@ echo %CWD% > %APPDATA%\Macromedia\Flash Player\#Security\FlashPlayerTrust\trust.
 诊断覆盖层默认关闭（`"diag": false`）。设为 `true` 后左上角显示原生 `GameInput` 设备状态；点击可折叠成一行状态，
 展开后显示轮询频率、已注入按键数、当前按钮/摇杆值、当前按住的键和实际映射。`diagMinimized: true` 可让它启动时即折叠。
 
+完整实现思路、`GameInput` 控制 ID 对照、适配器扩展方式、打包与存档迁移说明见
+[docs/gamepad-injection.md](docs/gamepad-injection.md)。
+
 ## 资源按需拉取
 
 游戏通过注入层发出的资源请求由本地代理处理，策略是**本地优先、缺失回源**：
