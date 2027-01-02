@@ -42,7 +42,7 @@ from speculum.link_pack import LinkPacker
 from speculum.link_runner import LinkRunner, LinkSession, link_name
 from speculum.pack_library import PackCatalog, PackInfo
 from speculum.pack_runner import LaunchSession, PackRunner, read_log_tail
-from speculum.ui.theme import make_app_icon
+from speculum.ui.theme import make_app_icon, make_link_icon, make_search_icon
 from speculum.ui.widgets import (
     DetailsPanel,
     EntryPickDialog,
@@ -108,8 +108,16 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("Speculum 4399 · 游戏收藏启动器")
         self.setWindowIcon(make_app_icon())
-        self.resize(1280, 820)
-        self.setMinimumSize(1040, 680)
+        self.setMinimumSize(1160, 700)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            self.resize(
+                min(1360, max(1160, available.width() - 40)),
+                min(840, max(700, available.height() - 60)),
+            )
+        else:
+            self.resize(1360, 840)
 
         self._build_ui()
         self._update_filter_counts()
@@ -136,7 +144,7 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
-        splitter.setSizes([220, 720, 360])
+        splitter.setSizes([212, 800, 344])
         outer.addWidget(splitter, 1)
 
         status = QStatusBar()
@@ -166,18 +174,19 @@ class MainWindow(QMainWindow):
         bar = QFrame()
         bar.setObjectName("TopBar")
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(26, 16, 26, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(24, 14, 24, 14)
+        layout.setSpacing(10)
 
         logo = QLabel()
-        logo.setPixmap(make_app_icon().pixmap(42, 42))
+        logo.setPixmap(make_app_icon().pixmap(44, 44))
+        logo.setFixedSize(44, 44)
         layout.addWidget(logo)
 
         titles = QVBoxLayout()
-        titles.setSpacing(1)
+        titles.setSpacing(2)
         title = QLabel("SPECULUM 收藏启动器")
         title.setObjectName("AppTitle")
-        subtitle = QLabel("4399 SWF 收藏 · Python/SWFUtil 动态注入 · 一键启动")
+        subtitle = QLabel("4399 SWF 收藏 · 动态注入运行时 · 一键启动")
         subtitle.setObjectName("AppSubtitle")
         titles.addWidget(title)
         titles.addWidget(subtitle)
@@ -188,8 +197,11 @@ class MainWindow(QMainWindow):
         self.search_edit.setObjectName("SearchBox")
         self.search_edit.setPlaceholderText("搜索游戏、备注、来源、文件名…")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMinimumWidth(260)
-        self.search_edit.setMaximumWidth(380)
+        self.search_edit.setFixedWidth(300)
+        self.search_edit.setFixedHeight(38)
+        self.search_edit.addAction(
+            make_search_icon(), QLineEdit.ActionPosition.LeadingPosition
+        )
         self.search_edit.textChanged.connect(self._apply_filters)
         layout.addWidget(self.search_edit)
 
@@ -197,7 +209,8 @@ class MainWindow(QMainWindow):
         self.sort_combo.addItem("按打包时间", "recent")
         self.sort_combo.addItem("按名称", "name")
         self.sort_combo.addItem("按体积", "size")
-        self.sort_combo.setFixedWidth(118)
+        self.sort_combo.setFixedWidth(116)
+        self.sort_combo.setFixedHeight(38)
         self.sort_combo.currentIndexChanged.connect(self._apply_filters)
         layout.addWidget(self.sort_combo)
 
@@ -205,6 +218,7 @@ class MainWindow(QMainWindow):
         self.scan_button.setObjectName("ToolbarButton")
         self.scan_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
         self.scan_button.setIconSize(QSize(16, 16))
+        self.scan_button.setFixedHeight(38)
         self.scan_button.clicked.connect(self.start_scan)
         layout.addWidget(self.scan_button)
 
@@ -212,6 +226,7 @@ class MainWindow(QMainWindow):
         self.add_button.setObjectName("ToolbarButton")
         self.add_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
         self.add_button.setIconSize(QSize(16, 16))
+        self.add_button.setFixedHeight(38)
         self.add_button.clicked.connect(self.add_library_directory)
         layout.addWidget(self.add_button)
 
@@ -219,6 +234,7 @@ class MainWindow(QMainWindow):
         self.settings_button.setObjectName("ToolbarButton")
         self.settings_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView))
         self.settings_button.setIconSize(QSize(16, 16))
+        self.settings_button.setFixedHeight(38)
         self.settings_button.clicked.connect(self.open_settings)
         layout.addWidget(self.settings_button)
         return bar
@@ -226,8 +242,8 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("SideCard")
-        panel.setMinimumWidth(196)
-        panel.setMaximumWidth(246)
+        panel.setMinimumWidth(204)
+        panel.setMaximumWidth(240)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(14, 18, 14, 16)
         layout.setSpacing(12)
@@ -257,11 +273,14 @@ class MainWindow(QMainWindow):
 
     def _build_center(self) -> QWidget:
         center = QWidget()
+        center.setMinimumWidth(540)
         layout = QVBoxLayout(center)
         layout.setContentsMargins(16, 18, 14, 16)
         layout.setSpacing(12)
 
         header = QHBoxLayout()
+        header.setSpacing(10)
+        header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         title = QLabel("收藏包")
         title.setObjectName("SectionTitle")
         header.addWidget(title)
@@ -271,10 +290,9 @@ class MainWindow(QMainWindow):
         header.addStretch(1)
         self.link_button = QPushButton("链接启动")
         self.link_button.setObjectName("LinkButton")
-        self.link_button.setIcon(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_FileLinkIcon)
-        )
-        self.link_button.setIconSize(QSize(16, 16))
+        self.link_button.setIcon(make_link_icon())
+        self.link_button.setIconSize(QSize(17, 17))
+        self.link_button.setFixedHeight(36)
         self.link_button.setToolTip(
             "输入 4399 游戏页面链接，按项目原有的 Python/SWFUtil 动态注入流程初始化并启动"
         )
@@ -333,7 +351,7 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(340)
+        scroll.setMinimumWidth(320)
         holder = QWidget()
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 18, 0, 16)

@@ -44,7 +44,7 @@ from speculum.launcher_settings import LauncherConfig
 from speculum.link_runner import LinkLaunchError, normalize_link
 from speculum.pack_library import PackInfo
 from speculum.pack_runner import read_log_tail
-from speculum.ui.theme import AVATAR_COLORS
+from speculum.ui.theme import AVATAR_COLORS, make_app_icon
 
 
 def format_bytes(size: int) -> str:
@@ -67,13 +67,6 @@ def format_datetime(value: str, fallback_timestamp: float | None = None) -> str:
     if fallback_timestamp is not None:
         return datetime.fromtimestamp(fallback_timestamp).strftime("%Y-%m-%d %H:%M")
     return "—"
-
-
-def elide(value: str, limit: int = 66) -> str:
-    text = " ".join(value.split())
-    if len(text) <= limit:
-        return text
-    return text[: limit - 1].rstrip() + "…"
 
 
 def badge(text: str, kind: str) -> QLabel:
@@ -108,6 +101,44 @@ def avatar_pixmap(name: str, size: int = 58) -> QPixmap:
     return pixmap
 
 
+class ElidedLabel(QLabel):
+    """Single-line label that elides to its actual layout width."""
+
+    def __init__(
+        self,
+        text: str = "",
+        parent: QWidget | None = None,
+        mode: Qt.TextElideMode = Qt.TextElideMode.ElideRight,
+    ):
+        super().__init__(parent)
+        self._full_text = ""
+        self._mode = mode
+        self.setWordWrap(False)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt API
+        self._full_text = text
+        self._refresh()
+
+    def fullText(self) -> str:
+        return self._full_text
+
+    def _refresh(self) -> None:
+        width = max(0, self.width() - 1)
+        elided = self.fontMetrics().elidedText(self._full_text, self._mode, width)
+        super().setText(elided)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        self._refresh()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        hint = super().minimumSizeHint()
+        return QSize(0, hint.height())
+
+
 class PackCard(QFrame):
     selected = Signal(object)
     launch_requested = Signal(object)
@@ -119,36 +150,36 @@ class PackCard(QFrame):
         self.setProperty("selected", "false")
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setMinimumHeight(116)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setMinimumHeight(118)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 15, 18, 15)
-        layout.setSpacing(16)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(14)
 
         avatar = QLabel()
-        avatar.setFixedSize(58, 58)
-        avatar.setPixmap(avatar_pixmap(pack.name, 58))
+        avatar.setFixedSize(56, 56)
+        avatar.setPixmap(avatar_pixmap(pack.name, 56))
         avatar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         layout.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)
 
         column = QVBoxLayout()
-        column.setSpacing(7)
+        column.setSpacing(6)
 
-        title = QLabel(pack.name)
-        title.setStyleSheet(
-            "font-size: 13pt; font-weight: 700; color: #f6f9ff; background: transparent;"
-        )
+        title = ElidedLabel(pack.name)
+        title.setObjectName("CardTitle")
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         title.setToolTip(pack.name)
         column.addWidget(title)
 
-        meta = QLabel(
+        meta_text = (
             f"{format_datetime(pack.created_local, pack.archive_mtime)}  ·  "
             f"{format_bytes(pack.archive_size)}  ·  {pack.archive_name}"
         )
-        meta.setObjectName("MutedLabel")
+        meta = ElidedLabel(meta_text)
+        meta.setObjectName("CardMeta")
         meta.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        meta.setToolTip(meta_text)
         column.addWidget(meta)
 
         badge_row = QHBoxLayout()
@@ -169,8 +200,12 @@ class PackCard(QFrame):
 
         extra = pack.note or pack.source_url
         if extra:
-            note = QLabel(elide(extra))
-            note.setObjectName("MutedLabel")
+            note = QLabel(extra)
+            note.setObjectName("CardNote")
+            note.setWordWrap(True)
+            note.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+            )
             note.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             note.setToolTip(extra)
             column.addWidget(note)
@@ -180,6 +215,7 @@ class PackCard(QFrame):
         self.launch_button = QPushButton("启动")
         self.launch_button.setObjectName("CardLaunchButton")
         self.launch_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.launch_button.setFixedSize(92, 36)
         self.launch_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         self.launch_button.setIconSize(QSize(16, 16))
         self.launch_button.setEnabled(pack.launch_mode != "none" and not pack.error)
@@ -226,8 +262,37 @@ class DetailsPanel(QFrame):
         self._running = False
         self._has_cache = False
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(20, 20, 20, 20)
+        outer.setSpacing(0)
+
+        self.empty = QWidget()
+        empty_layout = QVBoxLayout(self.empty)
+        empty_layout.setContentsMargins(10, 24, 10, 24)
+        empty_layout.setSpacing(12)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addStretch(1)
+        empty_icon = QLabel()
+        empty_icon.setPixmap(make_app_icon().pixmap(76, 76))
+        empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(
+            empty_icon, 0, Qt.AlignmentFlag.AlignHCenter
+        )
+        empty_title = QLabel("还没有选中收藏包")
+        empty_title.setObjectName("EmptyTitle")
+        empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(empty_title)
+        empty_body = QLabel("从中间的收藏列表选择一个游戏\n查看详情、校验或启动。")
+        empty_body.setObjectName("EmptyBody")
+        empty_body.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_body.setWordWrap(True)
+        empty_layout.addWidget(empty_body)
+        empty_layout.addStretch(1)
+        outer.addWidget(self.empty, 1)
+
+        self.body = QWidget()
+        layout = QVBoxLayout(self.body)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
 
         self.title = QLabel("还没有选中收藏包")
@@ -312,6 +377,7 @@ class DetailsPanel(QFrame):
         self.log_box.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         layout.addWidget(self.log_box)
         layout.addStretch(1)
+        outer.addWidget(self.body, 1)
         self.set_pack(None)
 
     def _clear_badges(self) -> None:
@@ -336,6 +402,8 @@ class DetailsPanel(QFrame):
         self.pack = pack
         self._running = running
         if pack is None:
+            self.empty.setVisible(True)
+            self.body.setVisible(False)
             self.title.setText("还没有选中收藏包")
             self.subtitle.setText("从中间的收藏列表选择一个游戏，查看详情并启动。")
             self._begin_badges()
@@ -348,6 +416,8 @@ class DetailsPanel(QFrame):
             self._update_buttons()
             return
 
+        self.empty.setVisible(False)
+        self.body.setVisible(True)
         self.title.setText(pack.name)
         self.subtitle.setText(f"{pack.archive_name}  ·  {format_bytes(pack.archive_size)}")
         self._add_badges(

@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QIcon,
     QLinearGradient,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -67,7 +68,25 @@ QLabel#MutedLabel {
     font-size: 9pt;
 }
 QLabel#CountLabel {
-    color: #91a2b8;
+    color: #9fb1c8;
+    background: #172131;
+    border: 1px solid #27374d;
+    border-radius: 11px;
+    padding: 2px 9px;
+    font-size: 9pt;
+}
+QLabel#CardTitle {
+    color: #f6f9ff;
+    font-size: 13pt;
+    font-weight: 700;
+    background: transparent;
+}
+QLabel#CardMeta {
+    color: #8293aa;
+    font-size: 9pt;
+}
+QLabel#CardNote {
+    color: #93a6bd;
     font-size: 9pt;
 }
 QLabel#FieldLabel {
@@ -412,40 +431,130 @@ QToolTip {
 """
 
 
-def make_app_icon() -> QIcon:
-    pixmap = QPixmap(256, 256)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    rect = QRectF(10, 10, 236, 236)
+def _icon_from_painter(sizes, painter_fn, reference_size: float) -> QIcon:
+    """Build a crisp multi-size icon from one vector painter routine."""
+    icon = QIcon()
+    for size in sizes:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        ratio = size / reference_size
+        painter.scale(ratio, ratio)
+        painter_fn(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
-    gradient = QLinearGradient(QPointF(30, 20), QPointF(220, 236))
-    gradient.setColorAt(0.0, QColor("#1e4d63"))
-    gradient.setColorAt(0.55, QColor("#152c40"))
-    gradient.setColorAt(1.0, QColor("#0f1a29"))
+
+def _paint_app_icon(painter: QPainter) -> None:
+    """A friendly gamepad mark on a deep teal tile."""
+    rect = QRectF(10, 10, 236, 236)
+    gradient = QLinearGradient(QPointF(34, 12), QPointF(220, 244))
+    gradient.setColorAt(0.0, QColor("#2a7b83"))
+    gradient.setColorAt(0.48, QColor("#18506a"))
+    gradient.setColorAt(1.0, QColor("#0c1d31"))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(gradient))
-    painter.drawRoundedRect(rect, 54, 54)
+    painter.drawRoundedRect(rect, 56, 56)
 
-    # Scope body.
-    painter.setBrush(QColor(15, 27, 42, 210))
-    painter.setPen(QPen(QColor("#62d6d1"), 7))
-    painter.drawEllipse(QRectF(60, 60, 136, 136))
-    painter.setPen(QPen(QColor("#f0b35d"), 8))
-    painter.drawLine(QPointF(128, 68), QPointF(128, 102))
-    painter.drawLine(QPointF(128, 154), QPointF(128, 188))
-    painter.drawLine(QPointF(68, 128), QPointF(102, 128))
-    painter.drawLine(QPointF(154, 128), QPointF(188, 128))
+    # Soft light from the upper-left; clipped to the rounded tile.
+    painter.save()
+    clip = QPainterPath()
+    clip.addRoundedRect(rect, 56, 56)
+    painter.setClipPath(clip)
+    sheen = QLinearGradient(QPointF(28, 10), QPointF(196, 196))
+    sheen.setColorAt(0.0, QColor(255, 255, 255, 46))
+    sheen.setColorAt(0.48, QColor(255, 255, 255, 0))
+    sheen.setColorAt(1.0, QColor(0, 0, 0, 30))
+    painter.fillRect(rect, sheen)
+    painter.restore()
 
-    # Target dot.
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#f05d67"))
-    painter.drawEllipse(QRectF(117, 117, 22, 22))
-    painter.setPen(QPen(QColor(255, 255, 255, 90), 3))
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawEllipse(QRectF(108, 108, 40, 40))
-    painter.end()
-    return QIcon(pixmap)
+    painter.setPen(QPen(QColor(255, 255, 255, 36), 3))
+    painter.drawRoundedRect(QRectF(15, 15, 226, 226), 52, 52)
+
+    def body_path() -> QPainterPath:
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(46, 84, 164, 84), 40, 40)
+        left = QPainterPath()
+        left.addEllipse(QRectF(32, 108, 78, 94))
+        right = QPainterPath()
+        right.addEllipse(QRectF(146, 108, 78, 94))
+        return body.united(left).united(right).simplified()
+
+    # Controller drop shadow, then the controller silhouette.
+    shadow = body_path()
+    shadow.translate(0, 8)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(3, 12, 24, 95))
+    painter.drawPath(shadow)
+
+    body = body_path()
+    body_gradient = QLinearGradient(QPointF(0, 82), QPointF(0, 204))
+    body_gradient.setColorAt(0.0, QColor("#ffffff"))
+    body_gradient.setColorAt(1.0, QColor("#d6e8f4"))
+    painter.setBrush(QBrush(body_gradient))
+    painter.setPen(QPen(QColor(255, 255, 255, 150), 2))
+    painter.drawPath(body)
+
+    # D-pad and two face buttons keep the mark readable at 16-24 px.
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#18364d"))
+    painter.drawRoundedRect(QRectF(74, 112, 16, 40), 6, 6)
+    painter.drawRoundedRect(QRectF(62, 124, 40, 16), 6, 6)
+    painter.setBrush(QColor("#ffbe66"))
+    painter.drawEllipse(QRectF(139, 108, 22, 22))
+    painter.setBrush(QColor("#4ecfc9"))
+    painter.drawEllipse(QRectF(167, 125, 19, 19))
+
+
+def make_app_icon() -> QIcon:
+    return _icon_from_painter(
+        (16, 20, 24, 32, 40, 48, 64, 96, 128, 256),
+        _paint_app_icon,
+        256,
+    )
+
+
+def _paint_link_icon(painter: QPainter) -> None:
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(
+        QPen(
+            QColor("#c9f1fb"),
+            2.0,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+    )
+    painter.translate(12, 12)
+    painter.rotate(-45)
+    painter.drawRoundedRect(QRectF(-8.6, -4.2, 10.4, 8.4), 4.2, 4.2)
+    painter.drawRoundedRect(QRectF(-1.8, -4.2, 10.4, 8.4), 4.2, 4.2)
+
+
+def make_link_icon() -> QIcon:
+    return _icon_from_painter((16, 20, 24, 32, 40, 48), _paint_link_icon, 24)
+
+
+def _paint_search_icon(painter: QPainter) -> None:
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(
+        QPen(
+            QColor("#8597ae"),
+            2.0,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+    )
+    painter.drawEllipse(QRectF(4.5, 4.5, 11, 11))
+    painter.drawLine(QPointF(14.0, 14.0), QPointF(20.0, 20.0))
+
+
+def make_search_icon() -> QIcon:
+    return _icon_from_painter((16, 20, 24, 32, 40, 48), _paint_search_icon, 24)
 
 
 def enable_dark_titlebar(window: QWidget) -> None:
