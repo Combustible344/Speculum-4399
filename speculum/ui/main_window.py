@@ -159,7 +159,7 @@ class MainWindow(QMainWindow):
         self.busy_bar.setVisible(False)
         status.addPermanentWidget(self.busy_bar)
         self.running_label = QLabel("")
-        self.running_label.setStyleSheet("color: #f0b35d; font-weight: 600;")
+        self.running_label.setStyleSheet("color: #ddb36f; font-weight: 600;")
         status.addPermanentWidget(self.running_label)
         self.stop_button = QPushButton("停止游戏")
         self.stop_button.setObjectName("StopButton")
@@ -483,7 +483,7 @@ class MainWindow(QMainWindow):
 
         if self._scan_errors:
             error = QLabel(f"有 {len(self._scan_errors)} 个 ZIP 无法读取，详见扫描结果提示。")
-            error.setStyleSheet("color: #ff9da8;")
+            error.setStyleSheet("color: #e7a6a8;")
             error.setAlignment(Qt.AlignmentFlag.AlignCenter)
             error.setWordWrap(True)
             layout.addWidget(error)

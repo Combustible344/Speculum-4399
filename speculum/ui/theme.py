@@ -16,94 +16,95 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QRadialGradient,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
 
-ACCENT = "#f0b35d"
-ACCENT_STRONG = "#ffc56e"
+ACCENT = "#d9ae66"
+ACCENT_STRONG = "#e7bf80"
 AVATAR_COLORS = [
-    ("#1b5d70", "#4dc4c7"),
-    ("#513a72", "#c4a2ff"),
-    ("#70452a", "#ffb36b"),
-    ("#315b42", "#7fe3a6"),
-    ("#5b3850", "#ff9ccf"),
-    ("#3d4d78", "#a8c3ff"),
+    ("#26473f", "#79b3a3"),
+    ("#3a3153", "#a99ac4"),
+    ("#4a3625", "#d6a56d"),
+    ("#2c4031", "#8cba94"),
+    ("#462d3a", "#c994a9"),
+    ("#2b3b50", "#8fa9c4"),
 ]
 
 
 QSS = """
 QWidget {
-    color: #e8eef7;
+    color: #f1e9dc;
     font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 10pt;
 }
 QWidget#Root {
-    background: #10151f;
+    background: #0e0d0b;
 }
 QMainWindow {
-    background: #10151f;
+    background: #0e0d0b;
 }
 QFrame#TopBar {
-    background: #111925;
-    border-bottom: 1px solid #202d41;
+    background: #14120f;
+    border-bottom: 1px solid #2a241d;
 }
 QLabel#AppTitle {
-    color: #f8fbff;
+    color: #f8f2e7;
     font-size: 17pt;
     font-weight: 700;
     letter-spacing: 1px;
 }
 QLabel#AppSubtitle {
-    color: #7f91aa;
+    color: #9a8e7b;
     font-size: 9pt;
 }
 QLabel#SectionTitle {
-    color: #f5f8fd;
+    color: #f7f0e3;
     font-size: 12pt;
     font-weight: 600;
 }
 QLabel#MutedLabel {
-    color: #8293aa;
+    color: #a09481;
     font-size: 9pt;
 }
 QLabel#CountLabel {
-    color: #9fb1c8;
-    background: #172131;
-    border: 1px solid #27374d;
+    color: #c9bda9;
+    background: #211d17;
+    border: 1px solid #3a3226;
     border-radius: 11px;
     padding: 2px 9px;
     font-size: 9pt;
 }
 QLabel#CardTitle {
-    color: #f6f9ff;
+    color: #f7f1e4;
     font-size: 13pt;
     font-weight: 700;
     background: transparent;
 }
 QLabel#CardMeta {
-    color: #8293aa;
+    color: #9a8e7b;
     font-size: 9pt;
 }
 QLabel#CardNote {
-    color: #93a6bd;
+    color: #a89b87;
     font-size: 9pt;
 }
 QLabel#FieldLabel {
-    color: #7f91aa;
+    color: #948875;
     font-size: 9pt;
 }
 QLabel#FieldValue {
-    color: #dce6f4;
+    color: #e2d8c7;
     font-size: 10pt;
 }
 QLabel#EmptyTitle {
-    color: #d5e0ed;
+    color: #e9dfcf;
     font-size: 14pt;
     font-weight: 600;
 }
 QLabel#EmptyBody {
-    color: #8091a8;
+    color: #a49885;
     font-size: 10pt;
 }
 QLabel[badge] {
@@ -112,54 +113,54 @@ QLabel[badge] {
     font-size: 8.5pt;
 }
 QLabel[badge="runtime"] {
-    background: #143c33;
-    color: #84ebc4;
+    background: #1b332c;
+    color: #9bd9be;
 }
 QLabel[badge="swf"] {
-    background: #15334d;
-    color: #8ecbff;
+    background: #1c2e3b;
+    color: #a2c9df;
 }
 QLabel[badge="choose"] {
-    background: #3c2c16;
-    color: #ffc876;
+    background: #382c1b;
+    color: #e5bf7f;
 }
 QLabel[badge="none"] {
-    background: #2b3140;
-    color: #9aa8bb;
+    background: #2a2620;
+    color: #ada391;
 }
 QLabel[badge="injection"] {
-    background: #2b2648;
-    color: #c5b2ff;
+    background: #2e293a;
+    color: #c9b9e0;
 }
 QLabel[badge="verified"] {
-    background: #163c31;
-    color: #83e8bf;
+    background: #1f362e;
+    color: #9bd9be;
 }
 QLabel[badge="unverified"] {
-    background: #3a2d17;
-    color: #ffc875;
+    background: #392d1b;
+    color: #e5bf7f;
 }
 QLabel[badge="invalid"] {
-    background: #442025;
-    color: #ff9da8;
+    background: #3f2425;
+    color: #e7a6a8;
 }
 QLabel[badge="neutral"] {
-    background: #252f3f;
-    color: #a9b9cc;
+    background: #2a2620;
+    color: #b9af9f;
 }
 QLineEdit, QComboBox {
-    background: #172131;
-    color: #e8eef7;
-    border: 1px solid #28374d;
+    background: #211d17;
+    color: #f0e7d8;
+    border: 1px solid #3a3226;
     border-radius: 9px;
     padding: 8px 11px;
-    selection-background-color: #2b4a63;
+    selection-background-color: #5a4829;
 }
 QLineEdit:focus, QComboBox:focus {
-    border: 1px solid #e7a741;
+    border: 1px solid #d9ae66;
 }
 QLineEdit#SearchBox {
-    background: #131c2a;
+    background: #1d1914;
     border-radius: 11px;
     padding-left: 14px;
 }
@@ -168,119 +169,119 @@ QComboBox::drop-down {
     width: 24px;
 }
 QComboBox QAbstractItemView {
-    background: #172131;
-    border: 1px solid #2b3a50;
-    selection-background-color: #263a52;
+    background: #211d17;
+    border: 1px solid #3a3226;
+    selection-background-color: #3d3223;
     outline: none;
 }
 QPushButton {
-    background: #1c2839;
-    color: #dbe5f2;
-    border: 1px solid #2a3a50;
+    background: #25211b;
+    color: #e7ddcc;
+    border: 1px solid #3b3327;
     border-radius: 9px;
     padding: 8px 14px;
     text-align: center;
 }
 QPushButton:hover {
-    background: #25354a;
-    border-color: #3b516d;
+    background: #302a21;
+    border-color: #554732;
 }
 QPushButton:pressed {
-    background: #182334;
+    background: #1d1915;
 }
 QPushButton:disabled {
-    color: #56677d;
-    background: #18212e;
-    border-color: #222e3f;
+    color: #6b6152;
+    background: #1b1813;
+    border-color: #2b251d;
 }
 QPushButton#PrimaryButton {
-    background: #eab05a;
-    color: #1d1406;
-    border: 1px solid #f1bd6c;
+    background: #d9ae66;
+    color: #1c1408;
+    border: 1px solid #e4bd7c;
     font-weight: 700;
 }
 QPushButton#PrimaryButton:hover {
-    background: #f4bd6c;
+    background: #e6be7c;
 }
 QPushButton#PrimaryButton:pressed {
-    background: #d89c47;
+    background: #c39750;
 }
 QPushButton#CardLaunchButton {
-    background: #eab05a;
-    color: #1b1204;
-    border: 1px solid #f2be70;
+    background: #d9ae66;
+    color: #1b1307;
+    border: 1px solid #e4bd7c;
     font-weight: 700;
     padding: 8px 18px;
     border-radius: 10px;
 }
 QPushButton#CardLaunchButton:hover {
-    background: #f4bd6c;
+    background: #e6be7c;
 }
 QPushButton#CardLaunchButton:disabled {
-    background: #2a2a31;
-    color: #696b76;
-    border-color: #33333c;
+    background: #28241e;
+    color: #746958;
+    border-color: #332d24;
 }
 QPushButton#ToolbarButton {
-    background: #182332;
-    border-color: #26364c;
+    background: #221e18;
+    border-color: #362f25;
     padding: 8px 12px;
 }
 QPushButton#ToolbarButton:hover {
-    background: #223248;
+    background: #2e2820;
 }
 QPushButton#LinkButton {
-    background: #1c3f51;
-    border-color: #2f6479;
-    color: #c9f1fb;
+    background: #1d423d;
+    border-color: #34665e;
+    color: #d3ebe5;
     font-weight: 600;
 }
 QPushButton#LinkButton:hover {
-    background: #245066;
-    border-color: #3b7b93;
+    background: #28554e;
+    border-color: #477d74;
 }
 QPushButton#LinkButton:pressed {
-    background: #173444;
+    background: #16332f;
 }
 QPushButton#LinkButton:disabled {
-    background: #18212e;
-    border-color: #222e3f;
-    color: #56677d;
+    background: #1b1813;
+    border-color: #2b251d;
+    color: #6b6152;
 }
 QPushButton#StopButton {
-    background: #4b2027;
-    border-color: #6c3039;
-    color: #ffabb4;
+    background: #442326;
+    border-color: #66383c;
+    color: #efb2b5;
 }
 QPushButton#StopButton:hover {
-    background: #60262f;
+    background: #552a2d;
 }
 QFrame#SideCard, QFrame#DetailsPanel {
-    background: #141d2b;
-    border: 1px solid #223046;
+    background: #191713;
+    border: 1px solid #312a20;
     border-radius: 14px;
 }
 QFrame#PackCard {
-    background: #182233;
-    border: 1px solid #28384f;
+    background: #1e1b16;
+    border: 1px solid #352f25;
     border-radius: 14px;
 }
 QFrame#PackCard:hover {
-    background: #1b283b;
-    border-color: #3a506c;
+    background: #24201a;
+    border-color: #4a3e2d;
 }
 QFrame#PackCard[selected="true"] {
-    background: #1d2b40;
-    border: 1px solid #e6aa4f;
+    background: #282219;
+    border: 1px solid #d9ae66;
 }
 QFrame#EmptyState {
-    background: #131c29;
-    border: 1px dashed #2c3f57;
+    background: #171411;
+    border: 1px dashed #3d3427;
     border-radius: 16px;
 }
 QListWidget {
-    background: #111a27;
-    border: 1px solid #26364c;
+    background: #15120f;
+    border: 1px solid #362f25;
     border-radius: 9px;
     outline: none;
     padding: 4px;
@@ -288,14 +289,14 @@ QListWidget {
 QListWidget::item {
     padding: 6px 8px;
     border-radius: 6px;
-    color: #c9d6e7;
+    color: #d8cfbf;
 }
 QListWidget::item:hover {
-    background: #1c2a3c;
+    background: #28231c;
 }
 QListWidget::item:selected {
-    background: #263951;
-    color: #ffe1ad;
+    background: #362f23;
+    color: #f0d6a7;
 }
 QListWidget#FilterList {
     background: transparent;
@@ -306,16 +307,16 @@ QListWidget#FilterList {
 QListWidget#FilterList::item {
     border-radius: 9px;
     padding: 10px 12px;
-    color: #aebdd0;
+    color: #b6aa97;
     margin: 2px 0;
 }
 QListWidget#FilterList::item:hover {
-    background: #1c2a3c;
-    color: #eff5fc;
+    background: #28231c;
+    color: #f5eddf;
 }
 QListWidget#FilterList::item:selected {
-    background: #263951;
-    color: #ffe1ad;
+    background: #2e2920;
+    color: #f0d6a7;
 }
 QScrollArea {
     border: none;
@@ -330,12 +331,12 @@ QScrollBar:vertical {
     margin: 2px;
 }
 QScrollBar::handle:vertical {
-    background: #2f4057;
+    background: #3e3529;
     border-radius: 4px;
     min-height: 30px;
 }
 QScrollBar::handle:vertical:hover {
-    background: #415977;
+    background: #574936;
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
@@ -344,78 +345,78 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
     background: transparent;
 }
 QPlainTextEdit {
-    background: #0e1520;
-    color: #a9bbd0;
-    border: 1px solid #223046;
+    background: #100e0b;
+    color: #b8ab96;
+    border: 1px solid #312a20;
     border-radius: 9px;
-    selection-background-color: #2d4a64;
+    selection-background-color: #4d3c24;
     font-family: "Cascadia Code", "Consolas", monospace;
     font-size: 8.5pt;
 }
 QSplitter::handle {
-    background: #1e2a3b;
+    background: #2a241c;
 }
 QStatusBar {
-    background: #0e141e;
-    border-top: 1px solid #1d2a3c;
-    color: #8fa1b7;
+    background: #0c0b09;
+    border-top: 1px solid #241f18;
+    color: #978b78;
 }
 QStatusBar QLabel {
-    color: #8fa1b7;
+    color: #978b78;
     font-size: 9pt;
 }
 QProgressBar {
-    background: #1a2636;
+    background: #262018;
     border: none;
     border-radius: 4px;
     height: 6px;
     max-height: 6px;
 }
 QProgressBar::chunk {
-    background: #eab05a;
+    background: #d9ae66;
     border-radius: 4px;
 }
 QFrame#LinkProgressPanel {
-    background: #142132;
-    border: 1px solid #2b425a;
+    background: #1b1813;
+    border: 1px solid #3a3126;
     border-radius: 12px;
 }
 QLabel#LinkProgressLabel {
-    color: #e3eefb;
+    color: #f0e8db;
     font-weight: 600;
 }
 QLabel#LinkProgressPercent {
-    color: #f0b35d;
+    color: #ddb36f;
     font-weight: 700;
 }
 QLabel#LinkProgressDetail {
-    color: #7f93ac;
+    color: #9b8f7c;
     font-size: 9pt;
 }
 QProgressBar#LinkProgressBar {
-    background: #0f1926;
-    border: 1px solid #23344a;
+    background: #12100d;
+    border: 1px solid #342d23;
     border-radius: 5px;
     min-height: 10px;
     max-height: 10px;
 }
 QProgressBar#LinkProgressBar::chunk {
-    background: #eab05d;
+    background: #d9ae66;
     border-radius: 5px;
 }
 QDialog {
-    background: #101722;
+    background: #12100d;
 }
 QCheckBox {
-    color: #c9d6e7;
+    color: #d8cfbf;
     spacing: 8px;
 }
 QGroupBox {
-    border: 1px solid #233348;
+    border: 1px solid #342c22;
     border-radius: 10px;
     margin-top: 12px;
     padding-top: 12px;
-    color: #aebdd0;
+    color: #b9ad9a;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
@@ -423,9 +424,9 @@ QGroupBox::title {
     padding: 0 5px;
 }
 QToolTip {
-    background: #1a2536;
-    color: #eef4fb;
-    border: 1px solid #405570;
+    background: #25201a;
+    color: #f5eddf;
+    border: 1px solid #5a4b34;
     padding: 5px;
 }
 """
@@ -448,12 +449,12 @@ def _icon_from_painter(sizes, painter_fn, reference_size: float) -> QIcon:
 
 
 def _paint_app_icon(painter: QPainter) -> None:
-    """A friendly gamepad mark on a deep teal tile."""
+    """A brass-rimmed lens with a play triangle, for a preservation launcher."""
     rect = QRectF(10, 10, 236, 236)
-    gradient = QLinearGradient(QPointF(34, 12), QPointF(220, 244))
-    gradient.setColorAt(0.0, QColor("#2a7b83"))
-    gradient.setColorAt(0.48, QColor("#18506a"))
-    gradient.setColorAt(1.0, QColor("#0c1d31"))
+    gradient = QLinearGradient(QPointF(34, 12), QPointF(222, 246))
+    gradient.setColorAt(0.0, QColor("#31271b"))
+    gradient.setColorAt(0.46, QColor("#1a1612"))
+    gradient.setColorAt(1.0, QColor("#0b0a08"))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(gradient))
     painter.drawRoundedRect(rect, 56, 56)
@@ -464,49 +465,64 @@ def _paint_app_icon(painter: QPainter) -> None:
     clip.addRoundedRect(rect, 56, 56)
     painter.setClipPath(clip)
     sheen = QLinearGradient(QPointF(28, 10), QPointF(196, 196))
-    sheen.setColorAt(0.0, QColor(255, 255, 255, 46))
-    sheen.setColorAt(0.48, QColor(255, 255, 255, 0))
-    sheen.setColorAt(1.0, QColor(0, 0, 0, 30))
+    sheen.setColorAt(0.0, QColor(255, 233, 196, 38))
+    sheen.setColorAt(0.48, QColor(255, 233, 196, 0))
+    sheen.setColorAt(1.0, QColor(0, 0, 0, 42))
     painter.fillRect(rect, sheen)
     painter.restore()
 
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(255, 255, 255, 36), 3))
+    painter.setPen(QPen(QColor(232, 192, 132, 45), 3))
     painter.drawRoundedRect(QRectF(15, 15, 226, 226), 52, 52)
 
-    def body_path() -> QPainterPath:
-        body = QPainterPath()
-        body.addRoundedRect(QRectF(46, 84, 164, 84), 40, 40)
-        left = QPainterPath()
-        left.addEllipse(QRectF(32, 108, 78, 94))
-        right = QPainterPath()
-        right.addEllipse(QRectF(146, 108, 78, 94))
-        return body.united(left).united(right).simplified()
+    # Glass lens with a brass rim.
+    lens = QRectF(54, 54, 148, 148)
+    glass = QRadialGradient(QPointF(94, 86), 172)
+    glass.setColorAt(0.0, QColor("#3b5e5a"))
+    glass.setColorAt(0.42, QColor("#223b3b"))
+    glass.setColorAt(0.78, QColor("#132426"))
+    glass.setColorAt(1.0, QColor("#0c1719"))
+    rim = QLinearGradient(QPointF(62, 58), QPointF(198, 208))
+    rim.setColorAt(0.0, QColor("#f8e1b1"))
+    rim.setColorAt(0.45, QColor("#d9ae66"))
+    rim.setColorAt(1.0, QColor("#99703e"))
+    painter.setBrush(QBrush(glass))
+    painter.setPen(QPen(QBrush(rim), 9))
+    painter.drawEllipse(lens)
 
-    # Controller drop shadow, then the controller silhouette.
-    shadow = body_path()
-    shadow.translate(0, 8)
+    # A small reflection on the upper-left glass.
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(
+        QPen(QColor(255, 244, 222, 86), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+    )
+    painter.drawArc(QRectF(70, 66, 118, 118), 110 * 16, 46 * 16)
+
+    # Ivory play triangle, rounded with a matching stroke.
+    triangle = QPainterPath()
+    triangle.moveTo(101, 86)
+    triangle.lineTo(101, 170)
+    triangle.lineTo(178, 128)
+    triangle.closeSubpath()
+    shadow = QPainterPath(triangle)
+    shadow.translate(0, 5)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(3, 12, 24, 95))
+    painter.setBrush(QColor(3, 8, 9, 90))
     painter.drawPath(shadow)
 
-    body = body_path()
-    body_gradient = QLinearGradient(QPointF(0, 82), QPointF(0, 204))
-    body_gradient.setColorAt(0.0, QColor("#ffffff"))
-    body_gradient.setColorAt(1.0, QColor("#d6e8f4"))
-    painter.setBrush(QBrush(body_gradient))
-    painter.setPen(QPen(QColor(255, 255, 255, 150), 2))
-    painter.drawPath(body)
-
-    # D-pad and two face buttons keep the mark readable at 16-24 px.
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#18364d"))
-    painter.drawRoundedRect(QRectF(74, 112, 16, 40), 6, 6)
-    painter.drawRoundedRect(QRectF(62, 124, 40, 16), 6, 6)
-    painter.setBrush(QColor("#ffbe66"))
-    painter.drawEllipse(QRectF(139, 108, 22, 22))
-    painter.setBrush(QColor("#4ecfc9"))
-    painter.drawEllipse(QRectF(167, 125, 19, 19))
+    play_gradient = QLinearGradient(QPointF(104, 84), QPointF(182, 172))
+    play_gradient.setColorAt(0.0, QColor("#fff9ed"))
+    play_gradient.setColorAt(1.0, QColor("#e8c896"))
+    painter.setBrush(QBrush(play_gradient))
+    painter.setPen(
+        QPen(
+            QColor("#f2dcb3"),
+            12,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+    )
+    painter.drawPath(triangle)
 
 
 def make_app_icon() -> QIcon:
@@ -521,7 +537,7 @@ def _paint_link_icon(painter: QPainter) -> None:
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(
         QPen(
-            QColor("#c9f1fb"),
+            QColor("#d3ebe5"),
             2.0,
             Qt.PenStyle.SolidLine,
             Qt.PenCapStyle.RoundCap,
@@ -542,7 +558,7 @@ def _paint_search_icon(painter: QPainter) -> None:
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(
         QPen(
-            QColor("#8597ae"),
+            QColor("#a09481"),
             2.0,
             Qt.PenStyle.SolidLine,
             Qt.PenCapStyle.RoundCap,
