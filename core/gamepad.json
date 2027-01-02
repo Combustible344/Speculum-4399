@@ -15,8 +15,9 @@
     "gameKeyProvider": "nitrome",
     "gameKeyClass": "com.nitrome.game.Key",
     "gameKeyPlayer": 1,
-    "stickThreshold": 12000,
-    "padStickThreshold": 20000,
+    "stickThreshold": 7000,
+    "padStickThreshold": 16000,
+    "cardinalOnlyDiagonals": false,
     "repeat": {
         "initialDelayMs": 400,
         "intervalMs": 45

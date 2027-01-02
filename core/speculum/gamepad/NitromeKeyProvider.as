@@ -16,6 +16,12 @@ package speculum.gamepad
         private var className:String;
         private var player:int;
         private var keyClass:* = null;
+        private var lastUp:int = -1;
+        private var lastDown:int = -1;
+        private var lastLeft:int = -1;
+        private var lastRight:int = -1;
+        private var lastAttack:int = -1;
+        private var lastJump:int = -1;
 
         public function NitromeKeyProvider(
             className:String = "com.nitrome.game.Key",
@@ -56,13 +62,45 @@ package speculum.gamepad
                 var right:int = int(custom[offset + 3]);
                 var attack:int = int(custom[offset + 4]);
                 var jump:int = int(custom[offset + 5]);
-                if (up > 0) config.overrideKeyCodes("up", [up]);
-                if (down > 0) config.overrideKeyCodes("down", [down]);
-                if (left > 0) config.overrideKeyCodes("left", [left]);
-                if (right > 0) config.overrideKeyCodes("right", [right]);
-                if (attack > 0) config.overrideKeyCodes("attack", [attack]);
-                if (jump > 0) config.overrideKeyCodes("skill1", [jump]);
-                if (attack > 0 && jump > 0)
+                var attackChanged:Boolean = false;
+                var jumpChanged:Boolean = false;
+                // Only touch the config when the game's bindings actually
+                // changed; sync() runs on every input pump.
+                if (up > 0 && up != lastUp)
+                {
+                    config.overrideKeyCodes("up", [up]);
+                    lastUp = up;
+                }
+                if (down > 0 && down != lastDown)
+                {
+                    config.overrideKeyCodes("down", [down]);
+                    lastDown = down;
+                }
+                if (left > 0 && left != lastLeft)
+                {
+                    config.overrideKeyCodes("left", [left]);
+                    lastLeft = left;
+                }
+                if (right > 0 && right != lastRight)
+                {
+                    config.overrideKeyCodes("right", [right]);
+                    lastRight = right;
+                }
+                if (attack > 0 && attack != lastAttack)
+                {
+                    config.overrideKeyCodes("attack", [attack]);
+                    lastAttack = attack;
+                    attackChanged = true;
+                }
+                if (jump > 0 && jump != lastJump)
+                {
+                    config.overrideKeyCodes("skill1", [jump]);
+                    lastJump = jump;
+                    jumpChanged = true;
+                }
+                if (attack > 0 && jump > 0
+                    && (attackChanged || jumpChanged
+                        || config.keyCodes("skill2").length == 0))
                 {
                     config.overrideKeyCodes("skill2", [attack, jump]);
                 }

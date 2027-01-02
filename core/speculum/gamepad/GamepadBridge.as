@@ -77,8 +77,8 @@ package speculum.gamepad
         private var _parseAttempts:int = 0;
         private var _tickTimer:Timer = null;
 
-        /** ~24 fps, matching the game's own frame rate (out/_Game.bin: 24.0). */
-        private static const TICK_INTERVAL_MS:Number = 41;
+        /** Fast timer fallback; socket data events drive input immediately. */
+        private static const TICK_INTERVAL_MS:Number = 16;
 
         /** ~2 s at 24 fps: fast enough to feel immediate, rare enough to be free. */
         private static const PORT_POLL_EVERY_N_FRAMES:int = 48;
@@ -786,7 +786,7 @@ package speculum.gamepad
             // mapping puts the jump (W) on up and the dash on a double tapped
             // up, so a diagonal stick push must not silently start jumping.
             var diagonal:Boolean = (left || right) && (up || down);
-            if (diagonal && !input.dpadUp && !input.dpadDown)
+            if (config.cardinalOnlyDiagonals && diagonal && !input.dpadUp && !input.dpadDown)
             {
                 var strong:Boolean = Math.abs(input.lx) >= padStick || Math.abs(input.ly) >= padStick;
                 if (!strong)

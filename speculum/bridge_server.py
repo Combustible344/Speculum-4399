@@ -32,7 +32,7 @@ from .xinput import XInput
 LOG = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_POLL_HZ = 60
+DEFAULT_POLL_HZ = 120
 
 # Sent as the first bytes on a connection; Flash Player answers a policy request
 # on a socket with "<policy-file-request/>\0" and some builds insist on a reply
@@ -171,6 +171,10 @@ class GamepadBridge:
                 break
 
             LOG.info("SWF connected from %s:%s", addr[0], addr[1])
+            try:
+                conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
             conn.settimeout(0.5)
             # Loopback needs no cross-domain policy, and sending one would put
             # junk in front of the frame stream; only do it on request.

@@ -55,8 +55,10 @@ package speculum.gamepad
         public var gameKeyProvider:String = "";
         public var gameKeyClass:String = "com.nitrome.game.Key";
         public var gameKeyPlayer:int = 1;
-        public var stickThreshold:Number = 12000;
-        public var padStickThreshold:Number = 20000;
+        public var stickThreshold:Number = 7000;
+        public var padStickThreshold:Number = 16000;
+        /** Legacy zmxy3 behavior: suppress the weaker axis on diagonals. */
+        public var cardinalOnlyDiagonals:Boolean = false;
         public var repeatInitialDelayMs:Number = 400;
         public var repeatIntervalMs:Number = 45;
 
@@ -150,6 +152,10 @@ package speculum.gamepad
             if (json.padStickThreshold != undefined)
             {
                 config.padStickThreshold = Number(json.padStickThreshold);
+            }
+            if (json.cardinalOnlyDiagonals != undefined)
+            {
+                config.cardinalOnlyDiagonals = Boolean(json.cardinalOnlyDiagonals);
             }
             if (json.repeat != undefined)
             {
